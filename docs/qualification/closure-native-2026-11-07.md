@@ -15,8 +15,7 @@ credentials, ephemeral loopback HTTP and container/anonymous-volume cleanup.
 The native case checks disabled clients reject token issuance, repeated setup is
 idempotent, only selected human and AI subjects gain the closure role/audience,
 protected service identities cannot become operators, and default-role/group
-escalation is refused. The immutable identity consumer at
-`5aeff3d2c00568f39ca6e8b75c7e63883d3a510b` validates the selected signed tokens
+escalation is refused. The identity consumer pinned at release tag `v0.15.0` validates the selected signed tokens
 and rejects the unselected human. Actual realm API calls prove the reader can
 read but cannot disable/logout/delete, while the worker can act on the fixture
 user; neither credential can administer clients or become a closure operator.
