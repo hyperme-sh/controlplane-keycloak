@@ -327,8 +327,7 @@ realm with random credentials, binds HTTP only to an ephemeral loopback port and
 removes its container and anonymous volumes on exit. No configured realm or
 administrator credential is used. Signed tokens prove selected human/AI grants,
 disabled-by-default clients, protected internal subjects and actual reader/worker
-permissions. The native lane also uses immutable identity revision
-`5aeff3d2c00568f39ca6e8b75c7e63883d3a510b` to accept the selected human/AI
+permissions. The native lane also pins `controlplane-identity` at release tag `v0.15.0` to accept the selected human/AI
 tokens and reject the unselected human through the actual consumer validator.
 
 Pull requests and pushes to `main` run

@@ -7,5 +7,5 @@
     "Digest-pinned disposable loopback-only Docker fixture; no skips",
     "Pinned native controlplane-identity consumer verifies selected human/AI tokens and refuses unselected identities"
   ],
-  "identity_revision": "5aeff3d2c00568f39ca6e8b75c7e63883d3a510b"
+  "identity_revision": "v0.15.0"
 }
