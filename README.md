@@ -436,3 +436,40 @@ renders login/provider selection and registration with this theme in a new,
 disposable realm, without contacting an identity provider or creating a user.
 The native fixture mounts the packaged theme read-only and removes the realm
 and container independently. Shared TEST readiness remains separately owned.
+
+### Shared TEST disposable renter eligibility
+
+User Service accepts the administrator-managed
+`account_closure_disposable_test_renter: ["true"]` attribute for disposable
+self-service closure in shared TEST. The existing protection attribute takes
+precedence.
+
+The identity owner runs `python3 keycloak/disposable_renter.py --prepare` with
+its existing serialized private administration lane. This declares administrator-only
+view and edit permissions and enables native registration events if needed.
+Use `KEYCLOAK_INTERNAL_URL` and an owner-private token file referenced by
+`KEYCLOAK_DISPOSABLE_ADMIN_TOKEN_FILE`. The tool verifies the shared TEST issuer
+before sending the token to the realm admin API.
+
+After ordinary Portal signup in the natural Infra batch, pass the trusted
+signup record to the identity owner in a private file. Use
+`python3 keycloak/disposable_renter.py --signup-binding FILE` in that owner
+context. The record contains only the following fields.
+
+| Field | Trusted source |
+| --- | --- |
+| `schema_version` | Integer 1 |
+| `run_id` | Original scheduled GitHub run ID as a string |
+| `started_at_ms` | UTC Unix milliseconds recorded before signup began |
+| `subject` | Native subject from the verified Portal OIDC signup session |
+| `session` | Opaque native session ID (`sid`) from that same verified OIDC session |
+
+Serialize the marker update with other identity-owner profile writes. The
+scheduled caller must authenticate the owner handoff and take the subject
+and session from its own verified browser session. Keep the binding and
+identity-owner token separate and out of logs, artifacts, and browser input.
+The binding expires after five minutes. Keycloak matches the new account,
+native registration event, and active client session to that binding. A valid
+retry verifies the existing marker. The output reports only whether preparation
+or marking succeeded. Ordinary signup and profile edits carry no authority to
+set the marker.
