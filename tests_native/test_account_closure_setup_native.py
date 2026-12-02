@@ -371,3 +371,120 @@ def test_native_hypermesh_legal_footer_on_login_and_registration(provider):
             assert "Fyber Labs TN LLC" in html
     finally:
         transport.delete(f"/admin/realms/{realm}", headers=headers).raise_for_status()
+
+
+def test_disposable_marker_follows_native_portal_registration(provider, monkeypatch):
+    """Exercise the real registration form and administrator-owned marker in CI."""
+    import base64
+    import hashlib
+    from html.parser import HTMLParser
+    from urllib.parse import parse_qs, urljoin, urlsplit
+
+    monkeypatch.syspath_prepend(str(ROOT / "keycloak"))
+    import disposable_renter as disposable
+
+    class Page(HTMLParser):
+        def __init__(self, html):
+            super().__init__()
+            self.registration = None
+            self.forms = {}
+            self.current = None
+            self.feed(html)
+
+        def handle_starttag(self, tag, attrs):
+            values = dict(attrs)
+            if tag == "a" and "/login-actions/registration" in (values.get("href") or ""):
+                self.registration = values["href"]
+            if tag == "form":
+                self.current = values.get("id")
+                self.forms[self.current] = (values.get("action"), {})
+            if tag == "input" and self.current is not None and values.get("type") == "hidden":
+                self.forms[self.current][1][values["name"]] = values.get("value") or ""
+
+        def handle_endtag(self, tag):
+            if tag == "form":
+                self.current = None
+
+    admin, transport, base, _ = provider
+    root = "/realms/controlplane"
+    callback = "https://portal-test.example.invalid/callback"
+    issuer = base + root
+    monkeypatch.setattr(disposable, "ISSUER", issuer)
+    headers = {"Authorization": "Bearer " + admin.token}
+    result = transport.post("/admin/realms", headers=headers, json={
+        "realm": "controlplane", "enabled": True, "registrationAllowed": True,
+        "registrationEmailAsUsername": True, "verifyEmail": False,
+        "clients": [{"clientId": disposable.PORTAL_CLIENT, "enabled": True, "publicClient": True,
+                     "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
+                     "redirectUris": [callback], "attributes": {"pkce.code.challenge.method": "S256"}}],
+    })
+    assert result.status_code == 201
+    scoped = setup.NativeAdmin(base, "controlplane", admin.token)
+    try:
+        disposable.prepare(scoped)
+        assert scoped.get("/users/profile")["attributes"]
+        started = time.time_ns() // 1_000_000
+        email = uuid.uuid4().hex + "@example.invalid"
+        verifier = uuid.uuid4().hex + uuid.uuid4().hex
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+        state = uuid.uuid4().hex
+        params = {"client_id": disposable.PORTAL_CLIENT, "response_type": "code", "scope": "openid",
+                  "redirect_uri": callback, "state": state, "code_challenge": challenge,
+                  "code_challenge_method": "S256"}
+
+        def signup(extra_fields):
+            transport.cookies.clear()
+            login = transport.get(root + "/protocol/openid-connect/auth", params=params).raise_for_status()
+            register = transport.get(urljoin(base, Page(login.text).registration)).raise_for_status()
+            assert disposable.MARKER not in register.text
+            action, hidden = Page(register.text).forms["kc-register-form"]
+            password = uuid.uuid4().hex + "Aa1-"
+            return transport.post(urljoin(base, action), data={
+                **hidden, "firstName": "TEST", "lastName": "Renter", "email": email,
+                "password": password, "password-confirm": password, **extra_fields,
+            })
+
+        signed_up = signup({f"user.attributes.{disposable.MARKER}": "true"})
+        if signed_up.status_code in (200, 400):
+            assert scoped.get("/users?exact=true&email=" + email) == []
+            signed_up = signup({})
+        assert signed_up.status_code in (302, 303)
+        location = urlsplit(signed_up.headers["location"])
+        assert location.netloc == urlsplit(callback).netloc and location.path == "/callback"
+        query = parse_qs(location.query)
+        assert query["state"] == [state]
+        token = transport.post(root + "/protocol/openid-connect/token", data={
+            "grant_type": "authorization_code", "client_id": disposable.PORTAL_CLIENT,
+            "redirect_uri": callback, "code": query["code"][0], "code_verifier": verifier,
+        }).raise_for_status().json()
+        keys = transport.get(root + "/protocol/openid-connect/certs").raise_for_status().json()["keys"]
+        kid = jwt.get_unverified_header(token["id_token"])["kid"]
+        key = jwt.PyJWK.from_dict(next(item for item in keys if item["kid"] == kid))
+        claims = jwt.decode(token["id_token"], key.key, algorithms=["RS256"], issuer=issuer,
+                            audience=disposable.PORTAL_CLIENT)
+        subject, session = claims["sub"], claims["sid"]
+        path = "/users/" + subject
+        assert disposable.MARKER not in scoped.get(path).get("attributes", {})
+
+        # The same native account cannot supply the protected attribute through its account API.
+        account_headers = {"Authorization": "Bearer " + token["access_token"], "Accept": "application/json"}
+        profile = transport.get(root + "/account", headers=account_headers).raise_for_status().json()
+        response = transport.post(root + "/account", headers=account_headers, json={
+            **profile, "attributes": {**profile.get("attributes", {}), disposable.MARKER: ["true"]},
+        })
+        assert response.status_code in (200, 204, 400, 403)
+        assert disposable.MARKER not in scoped.get(path).get("attributes", {})
+
+        env = {"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "FyberLabs/infra",
+               "GITHUB_EVENT_NAME": "schedule", "GITHUB_RUN_ATTEMPT": "1",
+               "GITHUB_RUN_ID": "127", "GITHUB_WORKFLOW_REF": disposable.WORKFLOW}
+        binding = {"schema_version": 1, "run_id": "127", "started_at_ms": started,
+                   "subject": subject, "session": session}
+        with pytest.raises(setup.ClosureSetupError, match="Bound native Portal session"):
+            disposable.issue_marker(scoped, {**binding, "session": str(uuid.uuid4())}, env,
+                                    time.time_ns() // 1_000_000)
+        assert disposable.MARKER not in scoped.get(path).get("attributes", {})
+        disposable.issue_marker(scoped, binding, env, time.time_ns() // 1_000_000)
+        assert scoped.get(path)["attributes"][disposable.MARKER] == ["true"]
+    finally:
+        transport.delete("/admin/realms/controlplane", headers=headers).raise_for_status()
