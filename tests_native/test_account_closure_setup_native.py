@@ -480,7 +480,7 @@ def test_disposable_marker_follows_native_portal_registration(provider, monkeypa
                "GITHUB_RUN_ID": "127", "GITHUB_WORKFLOW_REF": disposable.WORKFLOW}
         binding = {"schema_version": 1, "run_id": "127", "started_at_ms": started,
                    "subject": subject, "session": session}
-        with pytest.raises(setup.ClosureSetupError, match="Bound native Portal session"):
+        with pytest.raises(disposable.ClosureSetupError, match="Bound native Portal session"):
             disposable.issue_marker(scoped, {**binding, "session": str(uuid.uuid4())}, env,
                                     time.time_ns() // 1_000_000)
         assert disposable.MARKER not in scoped.get(path).get("attributes", {})
