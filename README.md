@@ -462,7 +462,7 @@ context. The record contains only the following fields.
 | `run_id` | Original scheduled GitHub run ID as a string |
 | `started_at_ms` | UTC Unix milliseconds recorded before signup began |
 | `subject` | Native subject from the verified Portal OIDC signup session |
-| `session` | Native session UUID from that same verified OIDC session |
+| `session` | Opaque native session ID (`sid`) from that same verified OIDC session |
 
 Serialize the marker update with other identity-owner profile writes. The
 scheduled caller must authenticate the owner handoff and take the subject

@@ -62,7 +62,7 @@ class Admin:
 
 @pytest.fixture
 def binding():
-    subject, session = str(uuid4()), str(uuid4())
+    subject, session = str(uuid4()), "AbcD_123-efGhI456jKlMN78"
     return Admin(subject, session), {
         "schema_version": 1, "run_id": "127", "started_at_ms": NOW - 10_000,
         "subject": subject, "session": session,
@@ -96,6 +96,13 @@ def test_rejects_unscheduled_or_mismatched_owner_run_before_provider_access(bind
     _, handoff = binding
     with pytest.raises(ClosureSetupError):
         issue_marker(None, handoff, SCHEDULE | override, NOW)
+
+
+@pytest.mark.parametrize("session", [None, "", "with spaces", "with/slash", "a" * 129])
+def test_rejects_invalid_native_session_before_provider_access(binding, session):
+    _, handoff = binding
+    with pytest.raises(ClosureSetupError, match="Native Portal session identifier"):
+        issue_marker(None, {**handoff, "session": session}, SCHEDULE, NOW)
 
 
 @pytest.mark.parametrize("case", [

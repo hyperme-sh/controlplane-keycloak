@@ -86,7 +86,10 @@ def checked_handoff(value, env, now_ms):
          and type(value["schema_version"]) is int and value["schema_version"] == 1
          and value["run_id"] == run and type(value["started_at_ms"]) is int
          and now_ms - WINDOW_MS <= value["started_at_ms"] <= now_ms, "Fresh owner signup binding required")
-    return identifier(value["subject"]), identifier(value["session"]), value["started_at_ms"]
+    session = value["session"]
+    need(isinstance(session, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", session),
+         "Native Portal session identifier required")
+    return identifier(value["subject"]), session, value["started_at_ms"]
 
 
 def issue_marker(admin, handoff, env, now_ms):
