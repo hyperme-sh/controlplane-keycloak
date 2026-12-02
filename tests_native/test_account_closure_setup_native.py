@@ -485,6 +485,10 @@ def test_disposable_marker_follows_native_portal_registration(provider, monkeypa
                                     time.time_ns() // 1_000_000)
         assert disposable.MARKER not in scoped.get(path).get("attributes", {})
         disposable.issue_marker(scoped, binding, env, time.time_ns() // 1_000_000)
-        assert scoped.get(path)["attributes"][disposable.MARKER] == ["true"]
+        marked = scoped.get(path)
+        assert marked["attributes"][disposable.MARKER] == ["true"]
+        assert (marked["username"], marked["email"], marked["firstName"], marked["lastName"]) == (
+            email, email, "TEST", "Renter",
+        )
     finally:
         transport.delete("/admin/realms/controlplane", headers=headers).raise_for_status()

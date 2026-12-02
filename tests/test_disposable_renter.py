@@ -26,6 +26,8 @@ class Admin:
         self.profile = {"attributes": [], "unmanagedAttributePolicy": "DISABLED"}
         self.events_config = {"eventsEnabled": False, "eventsListeners": ["jboss-logging"]}
         self.record = {"id": subject, "enabled": True, "createdTimestamp": NOW - 6000,
+                       "username": "renter@example.invalid", "email": "renter@example.invalid",
+                       "firstName": "TEST", "lastName": "Renter",
                        "attributes": {"other_admin_field": ["preserved"]}}
         self.registration = [{"type": "REGISTER", "realmId": "realm-uuid", "clientId": PORTAL_CLIENT,
                               "userId": subject, "time": NOW - 5900}]
@@ -56,7 +58,9 @@ class Admin:
         elif path == "/events/config":
             self.events_config = copy.deepcopy(value)
         else:
-            assert path == f"/users/{self.record['id']}" and set(value) == {"attributes"}
+            assert path == f"/users/{self.record['id']}"
+            assert set(value) == {"attributes", "username", "email", "firstName", "lastName"}
+            assert all(value[field] == self.record[field] for field in value.keys() - {"attributes"})
             self.record.update(copy.deepcopy(value))
 
 

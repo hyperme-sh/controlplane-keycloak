@@ -129,7 +129,10 @@ def issue_marker(admin, handoff, env, now_ms):
         # Recheck the account immediately before the update to retain its current profile.
         current = admin.get(path)
         need(current == user, "Native renter account changed during verification")
-        admin.put(path, {"attributes": {**attributes, MARKER: ["true"]}})
+        # Keycloak validates the standard profile fields alongside custom attributes.
+        profile = {field: current[field] for field in ("username", "firstName", "lastName", "email")
+                   if field in current}
+        admin.put(path, {**profile, "attributes": {**attributes, MARKER: ["true"]}})
     updated = admin.get(path)
     need(isinstance(updated, dict) and updated.get("id") == subject and isinstance(updated.get("attributes"), dict)
          and PROTECTED_ATTRIBUTE not in updated["attributes"] and updated["attributes"].get(MARKER) == ["true"],
