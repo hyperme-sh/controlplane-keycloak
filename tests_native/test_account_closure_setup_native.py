@@ -423,6 +423,23 @@ def test_disposable_marker_follows_native_portal_registration(provider, monkeypa
     try:
         disposable.prepare(scoped)
         assert scoped.get("/users/profile")["attributes"]
+        marker_secret = uuid.uuid4().hex + uuid.uuid4().hex
+        scoped.post("/clients", {
+            "clientId": disposable.MARKER_CLIENT, "protocol": "openid-connect", "enabled": True,
+            "publicClient": False, "serviceAccountsEnabled": True, "clientAuthenticatorType": "client-secret",
+            "standardFlowEnabled": False, "directAccessGrantsEnabled": False, "fullScopeAllowed": False,
+            "secret": marker_secret, "defaultClientScopes": ["basic", "roles"],
+            "attributes": {"access.token.lifespan": "120", "client_credentials.use_refresh_token": "false"},
+        })
+        marker_id = setup.client(scoped, disposable.MARKER_CLIENT)["id"]
+        service_user = scoped.get(f"/clients/{marker_id}/service-account-user")["id"]
+        management = setup.client(scoped, "realm-management")["id"]
+        permissions = [scoped.get(f"/clients/{management}/roles/{name}") for name in
+                       ("view-realm", "view-events", "manage-users")]
+        scoped.post(f"/users/{service_user}/role-mappings/clients/{management}", permissions)
+        scoped.post(f"/clients/{marker_id}/scope-mappings/clients/{management}", permissions)
+        marker_admin = disposable.marker_admin(base, marker_secret)
+        disposable.check_ready(marker_admin)
         started = time.time_ns() // 1_000_000
         email = uuid.uuid4().hex + "@example.invalid"
         verifier = uuid.uuid4().hex + uuid.uuid4().hex
@@ -481,10 +498,10 @@ def test_disposable_marker_follows_native_portal_registration(provider, monkeypa
         binding = {"schema_version": 1, "run_id": "127", "started_at_ms": started,
                    "subject": subject, "session": session}
         with pytest.raises(disposable.ClosureSetupError, match="Bound native Portal session"):
-            disposable.issue_marker(scoped, {**binding, "session": str(uuid.uuid4())}, env,
+            disposable.issue_marker(marker_admin, {**binding, "session": str(uuid.uuid4())}, env,
                                     time.time_ns() // 1_000_000)
         assert disposable.MARKER not in scoped.get(path).get("attributes", {})
-        disposable.issue_marker(scoped, binding, env, time.time_ns() // 1_000_000)
+        disposable.issue_marker(marker_admin, binding, env, time.time_ns() // 1_000_000)
         marked = scoped.get(path)
         assert marked["attributes"][disposable.MARKER] == ["true"]
         assert (marked["username"], marked["email"], marked["firstName"], marked["lastName"]) == (

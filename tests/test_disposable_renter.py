@@ -10,7 +10,10 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "keycloak"))
 
 from account_closure import ClosureSetupError, PROTECTED_ATTRIBUTE
-from disposable_renter import ISSUER, MARKER, PORTAL_CLIENT, PROFILE, WINDOW_MS, WORKFLOW, issue_marker, prepare
+from disposable_renter import (
+    ISSUER, MARKER, MARKER_CLIENT, PORTAL_CLIENT, PROFILE, WINDOW_MS, WORKFLOW,
+    check_ready, issue_marker, marker_admin, prepare,
+)
 
 NOW = 1_798_000_012_000
 SCHEDULE = {"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "FyberLabs/infra",
@@ -144,3 +147,42 @@ def test_declines_nonqualifying_accounts_without_writes(binding, case):
     with pytest.raises(ClosureSetupError):
         issue_marker(admin, handoff, SCHEDULE, NOW)
     assert admin.writes == []
+
+
+def test_readiness_never_repairs_unprepared_policy(binding):
+    admin, _ = binding
+    with pytest.raises(ClosureSetupError):
+        check_ready(admin)
+    assert admin.writes == []
+    prepare(admin)
+    check_ready(admin)
+    assert admin.writes == ["/users/profile", "/events/config"]
+    admin.events_config["enabledEventTypes"] = "REGISTER"
+    with pytest.raises(ClosureSetupError):
+        check_ready(admin)
+
+
+def test_marker_client_uses_exact_grant_and_refuses_non_short_lived_tokens():
+    from unittest.mock import Mock
+
+    base = "https://identity.test.example"
+    admin = Mock(base=base)
+    factory = Mock(return_value=admin)
+    secret = "s" * 48
+    token = {"token_type": "Bearer", "expires_in": 90, "access_token": "native-token"}
+    admin._request.side_effect = [{"issuer": ISSUER}, token]
+    assert marker_admin(base, secret, factory=factory).token == "native-token"
+    factory.assert_called_once_with(base, "controlplane", "")
+    admin._request.assert_any_call("POST", base + "/realms/controlplane/protocol/openid-connect/token",
+                                   form={"grant_type": "client_credentials", "client_id": MARKER_CLIENT,
+                                         "client_secret": secret}, authenticated=False)
+    for changed in ({"expires_in": 301}, {"expires_in": True}, {"refresh_token": "refresh"},
+                    {"token_type": "Basic"}, {"access_token": ""}):
+        admin._request.side_effect = [{"issuer": ISSUER}, token | changed]
+        with pytest.raises(ClosureSetupError):
+            marker_admin(base, secret, factory=factory)
+    admin._request.reset_mock(side_effect=True)
+    admin._request.return_value = {"issuer": "https://auth.hyperme.sh/realms/controlplane"}
+    with pytest.raises(ClosureSetupError):
+        marker_admin(base, secret, factory=factory)
+    admin._request.assert_called_once()
