@@ -103,6 +103,18 @@ def test_readiness_checks_signup_and_prepared_policy_without_writes(binding):
     assert admin.writes == []
 
 
+@pytest.mark.parametrize("configured", [{}, {"enabledEventTypes": []}, {"enabledEventTypes": ["LOGIN"]}])
+def test_prepare_reconciles_enabled_audit_without_registration(binding, configured):
+    admin, _ = binding
+    admin.events_config = {"eventsEnabled": True, "eventsExpiration": 1800, "eventsListeners": ["jboss-logging"],
+                           **configured}
+    prepare(admin)
+    assert admin.events_config == {"eventsEnabled": True, "eventsExpiration": 1800,
+                                  "eventsListeners": ["jboss-logging"],
+                                  "enabledEventTypes": [*configured.get("enabledEventTypes", []), "REGISTER"]}
+    disposable.check_ready(admin)
+
+
 @pytest.mark.parametrize("bad_token", [{"expires_in": 301}, {"expires_in": True}, {"refresh_token": "unexpected"},
                                         {"token_type": 3}, {"access_token": None}, None])
 def test_scheduled_owner_mints_a_bounded_token_only_after_test_discovery(monkeypatch, bad_token):

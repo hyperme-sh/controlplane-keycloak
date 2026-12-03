@@ -102,7 +102,7 @@ def prepare(admin):
     if events.get("eventsEnabled") is not True:
         admin.put("/events/config", {**events, "eventsEnabled": True, "eventsExpiration": 900,
                                      "enabledEventTypes": sorted({*types, "REGISTER"})})
-    elif types and "REGISTER" not in types:
+    elif "REGISTER" not in types:
         admin.put("/events/config", {**events, "enabledEventTypes": [*types, "REGISTER"]})
     check_registration_audit(admin)
 
