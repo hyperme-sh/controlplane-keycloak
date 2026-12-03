@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import sys
 import time
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from account_closure import ClosureSetupError, NativeAdmin, PROTECTED_ATTRIBUTE, identifier, rows
 from startup_contract import InvalidBinding, read_private
@@ -17,6 +17,8 @@ from startup_contract import InvalidBinding, read_private
 ISSUER = "https://auth.test.hyperme.sh/realms/controlplane"
 REALM = "controlplane"
 PORTAL_CLIENT = "controlplane-frontend"
+OWNER_CLIENT = "account-closure-disposable-owner"
+TEST_ADMIN_PORTS = (None, 443, 8443)
 MARKER = "account_closure_disposable_test_renter"
 PROFILE = {
     "name": MARKER,
@@ -34,14 +36,46 @@ def need(condition, message):
         raise ClosureSetupError(message)
 
 
-def require_test_realm(admin):
+def require_test_issuer(admin):
     discovery = admin._request("GET", admin.base + "/realms/controlplane/.well-known/openid-configuration",
                                authenticated=False)
     need(isinstance(discovery, dict) and discovery.get("issuer") == ISSUER, "Shared TEST issuer required")
+
+
+def require_test_realm(admin, *, signup=False):
+    require_test_issuer(admin)
     realm = admin.get("")
     need(isinstance(realm, dict) and realm.get("realm") == REALM and isinstance(realm.get("id"), str)
          and bool(realm["id"]), "Shared TEST realm required")
+    if signup:
+        need(realm.get("registrationAllowed") is True, "Shared TEST signup unavailable")
     return realm["id"]
+
+
+def scheduled_admin(base, secret):
+    endpoint = urlsplit(base)
+    host = endpoint.hostname
+    need(endpoint.scheme == "https" and host
+         and (host == urlsplit(ISSUER).hostname or host.endswith(".test.hyperme.sh"))
+         and endpoint.port in TEST_ADMIN_PORTS
+         and endpoint.netloc in (host, f"{host}:{endpoint.port}")
+         and endpoint.path in ("", "/") and not endpoint.query and not endpoint.fragment,
+         "Private shared TEST issuer transport required")
+    need(isinstance(secret, str) and re.fullmatch(r"[A-Za-z0-9_-]{32,256}", secret),
+         "Private identity-owner client credential required")
+    admin = NativeAdmin(base, REALM, "")
+    require_test_issuer(admin)
+    credentials = admin._request("POST", admin.base + "/realms/controlplane/protocol/openid-connect/token",
+                                 form={"grant_type": "client_credentials", "client_id": OWNER_CLIENT,
+                                       "client_secret": secret}, authenticated=False)
+    need(isinstance(credentials, dict) and credentials.get("token_type") in ("Bearer", "bearer")
+         and type(credentials.get("expires_in")) is int and 0 < credentials["expires_in"] <= 300
+         and "refresh_token" not in credentials, "Short-lived native owner credential required")
+    token = credentials.get("access_token")
+    need(isinstance(token, str) and re.fullmatch(r"[!-~]{1,16384}", token),
+         "Short-lived native owner credential required")
+    admin.token = token
+    return admin
 
 
 def profile_policy(admin, *, prepare=False):
@@ -70,10 +104,21 @@ def prepare(admin):
                                      "enabledEventTypes": sorted({*types, "REGISTER"})})
     elif types and "REGISTER" not in types:
         admin.put("/events/config", {**events, "enabledEventTypes": [*types, "REGISTER"]})
-    verified = admin.get("/events/config")
-    need(isinstance(verified, dict) and verified.get("eventsEnabled") is True
-         and (not verified.get("enabledEventTypes") or "REGISTER" in verified["enabledEventTypes"]),
+    check_registration_audit(admin)
+
+
+def check_registration_audit(admin):
+    events = admin.get("/events/config")
+    types = events.get("enabledEventTypes") if isinstance(events, dict) else None
+    need(isinstance(events, dict) and events.get("eventsEnabled") is True
+         and isinstance(types, list) and "REGISTER" in types,
          "Native registration audit unverified")
+
+
+def check_ready(admin):
+    require_test_realm(admin, signup=True)
+    profile_policy(admin)
+    check_registration_audit(admin)
 
 
 def checked_handoff(value, env, now_ms):
@@ -143,6 +188,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--prepare", action="store_true")
+    mode.add_argument("--check", action="store_true")
     mode.add_argument("--signup-binding", type=Path)
     args = parser.parse_args()
     env = os.environ
@@ -150,17 +196,29 @@ def main():
         if args.signup_binding:
             binding = json.loads(read_private(args.signup_binding))
             checked_handoff(binding, env, time.time_ns() // 1_000_000)
-        token = read_private(Path(env["KEYCLOAK_DISPOSABLE_ADMIN_TOKEN_FILE"])).decode("ascii").strip()
-        need(re.fullmatch(r"[!-~]{1,16384}", token), "Private identity-owner credential required")
-        admin = NativeAdmin(env["KEYCLOAK_INTERNAL_URL"], REALM, token)
+        base = env["KEYCLOAK_INTERNAL_URL"]
+        client_file = env.get("KEYCLOAK_DISPOSABLE_CLIENT_SECRET_FILE")
+        token_file = env.get("KEYCLOAK_DISPOSABLE_ADMIN_TOKEN_FILE")
+        if client_file:
+            need(not args.prepare and not token_file, "Only one private identity-owner credential allowed")
+            admin = scheduled_admin(base, read_private(Path(client_file)).decode("ascii").strip())
+        else:
+            token = read_private(Path(env["KEYCLOAK_DISPOSABLE_ADMIN_TOKEN_FILE"])).decode("ascii").strip()
+            need(re.fullmatch(r"[!-~]{1,16384}", token), "Private identity-owner credential required")
+            admin = NativeAdmin(base, REALM, token)
         if args.prepare:
             prepare(admin)
+            status = "prepared"
+        elif args.check:
+            check_ready(admin)
+            status = "ready"
         else:
             issue_marker(admin, binding, env, time.time_ns() // 1_000_000)
+            status = "marker_verified"
     except (ClosureSetupError, InvalidBinding, ValueError, KeyError, RecursionError):
         print("TEST disposable signup verification refused", file=sys.stderr)
         return 1
-    print(json.dumps({"schema_version": 1, "status": "prepared" if args.prepare else "marker_verified"}))
+    print(json.dumps({"schema_version": 1, "status": status}))
     return 0
 
 

@@ -410,6 +410,7 @@ def test_disposable_marker_follows_native_portal_registration(provider, monkeypa
     callback = "https://portal-test.example.invalid/callback"
     issuer = base + root
     monkeypatch.setattr(disposable, "ISSUER", issuer)
+    monkeypatch.setattr(disposable, "TEST_ADMIN_PORTS", (urlsplit(base).port,))
     headers = {"Authorization": "Bearer " + admin.token}
     result = transport.post("/admin/realms", headers=headers, json={
         "realm": "controlplane", "enabled": True, "registrationAllowed": True,
@@ -422,7 +423,27 @@ def test_disposable_marker_follows_native_portal_registration(provider, monkeypa
     scoped = setup.NativeAdmin(base, "controlplane", admin.token)
     try:
         disposable.prepare(scoped)
-        assert scoped.get("/users/profile")["attributes"]
+        owner_secret = uuid.uuid4().hex + uuid.uuid4().hex
+        scoped.post("/clients", {
+            "clientId": disposable.OWNER_CLIENT, "protocol": "openid-connect", "enabled": True,
+            "publicClient": False, "clientAuthenticatorType": "client-secret", "secret": owner_secret,
+            "serviceAccountsEnabled": True, "standardFlowEnabled": False, "directAccessGrantsEnabled": False,
+            "implicitFlowEnabled": False, "fullScopeAllowed": False,
+            "attributes": {"access.token.lifespan": "120", "client_credentials.use_refresh_token": "false"},
+        })
+        owner_id = setup.client(scoped, disposable.OWNER_CLIENT)["id"]
+        manager = setup.client(scoped, "realm-management")["id"]
+        owner_subject = scoped.get(f"/clients/{owner_id}/service-account-user")["id"]
+        role_names = ("manage-users", "view-events", "view-realm")
+        roles = [scoped.get(f"/clients/{manager}/roles/{name}") for name in role_names]
+        scoped.post(f"/users/{owner_subject}/role-mappings/clients/{manager}", roles)
+        scoped.post(f"/clients/{owner_id}/scope-mappings/clients/{manager}", roles)
+        owner = disposable.scheduled_admin(base, owner_secret)
+        disposable.check_ready(owner)
+        owner_headers = {"Authorization": "Bearer " + owner.token}
+        assert transport.put("/admin/realms/controlplane/events/config", headers=owner_headers, json={}).status_code == 403
+        assert transport.post("/admin/realms/controlplane/clients", headers=owner_headers, json={}).status_code == 403
+        assert transport.get("/admin/realms/master", headers=owner_headers).status_code in (401, 403)
         started = time.time_ns() // 1_000_000
         email = uuid.uuid4().hex + "@example.invalid"
         verifier = uuid.uuid4().hex + uuid.uuid4().hex
@@ -462,6 +483,14 @@ def test_disposable_marker_follows_native_portal_registration(provider, monkeypa
         key = jwt.PyJWK.from_dict(next(item for item in keys if item["kid"] == kid))
         claims = jwt.decode(token["id_token"], key.key, algorithms=["RS256"], issuer=issuer,
                             audience=disposable.PORTAL_CLIENT)
+        # Each scheduled operation obtains a fresh short-lived bearer. The
+        # provisioning administrator never handles the signup mutation.
+        owner = disposable.scheduled_admin(base, owner_secret)
+        owner_header = jwt.get_unverified_header(owner.token)
+        owner_key = jwt.PyJWK.from_dict(next(item for item in keys if item["kid"] == owner_header["kid"]))
+        owner_claims = jwt.decode(owner.token, owner_key.key, algorithms=["RS256"], issuer=issuer,
+                                  options={"verify_aud": False})
+        assert set(owner_claims["resource_access"]["realm-management"]["roles"]) == set(role_names)
         subject, session = claims["sub"], claims["sid"]
         path = "/users/" + subject
         assert disposable.MARKER not in scoped.get(path).get("attributes", {})
@@ -481,10 +510,10 @@ def test_disposable_marker_follows_native_portal_registration(provider, monkeypa
         binding = {"schema_version": 1, "run_id": "127", "started_at_ms": started,
                    "subject": subject, "session": session}
         with pytest.raises(disposable.ClosureSetupError, match="Bound native Portal session"):
-            disposable.issue_marker(scoped, {**binding, "session": str(uuid.uuid4())}, env,
+            disposable.issue_marker(owner, {**binding, "session": str(uuid.uuid4())}, env,
                                     time.time_ns() // 1_000_000)
         assert disposable.MARKER not in scoped.get(path).get("attributes", {})
-        disposable.issue_marker(scoped, binding, env, time.time_ns() // 1_000_000)
+        disposable.issue_marker(owner, binding, env, time.time_ns() // 1_000_000)
         marked = scoped.get(path)
         assert marked["attributes"][disposable.MARKER] == ["true"]
         assert (marked["username"], marked["email"], marked["firstName"], marked["lastName"]) == (

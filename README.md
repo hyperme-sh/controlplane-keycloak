@@ -444,12 +444,52 @@ User Service accepts the administrator-managed
 self-service closure in shared TEST. The existing protection attribute takes
 precedence.
 
+The normal Keycloak tooling workflow publishes `keycloak-test-closure` after
+unit and native contract checks on a push to `main`. The artifact contains
+`disposable_renter.py`, `account_closure.py`, `startup_contract.py`, `revision`
+and `SHA256SUMS`. The identity owner selects the successful `main` workflow run,
+checks the exact inventory and revision against that run's source commit, and
+runs `sha256sum --check --strict SHA256SUMS` before installing any modules into
+its protected tooling directory. The artifact contains only code and build
+metadata. Python 3.13 runs these modules without additional packages.
+
 The identity owner runs `python3 keycloak/disposable_renter.py --prepare` with
 its existing serialized private administration lane. This declares administrator-only
 view and edit permissions and enables native registration events if needed.
 Use `KEYCLOAK_INTERNAL_URL` and an owner-private token file referenced by
 `KEYCLOAK_DISPOSABLE_ADMIN_TOKEN_FILE`. The tool verifies the shared TEST issuer
 before sending the token to the realm admin API.
+
+For scheduled calls, provision a distinct confidential
+`account-closure-disposable-owner` client in the shared TEST `controlplane`
+realm. Enable service accounts and disable interactive, password and token
+exchange grants. Disable Full Scope Allowed and refresh tokens for client
+credentials. Give the protected service account and client scope exactly
+these `realm-management` roles:
+
+| Role | Required operations |
+| --- | --- |
+| `view-realm` | Read realm configuration and the native user profile policy. |
+| `view-events` | Read registration audit configuration and the subject-filtered registration event. |
+| `manage-users` | Read the exact user and session, write its marker, and read it back. |
+
+Use an access-token lifespan of 120 seconds and keep the client secret in the
+identity owner's existing private credential delivery. The native user role
+grants broader user administration than the marker command requires. Keep it
+inside the serialized identity-owner process and expose only the checked
+signup handoff through the existing bridge. The Portal runner receives the
+socket capability.
+
+The private owner sets `KEYCLOAK_INTERNAL_URL` to its TLS-verified TEST admin
+origin and `KEYCLOAK_DISPOSABLE_CLIENT_SECRET_FILE` to its protected secret
+file. `scheduled_admin()` checks the TEST discovery issuer, then mints a new
+bearer using `client_credentials` in the TEST realm for each readiness or
+marking operation. Bearers stay in memory, expire within five minutes, and
+carry no refresh token. Run `python3 disposable_renter.py --check`, or call
+`check_ready()` with that bearer, before allowing signup. Readiness checks
+registration, the administrator-only profile policy and the registration audit
+through read-only admin requests. Reconcile failures in the separate `--prepare`
+lane. Keep the bootstrap administrator token out of scheduled credential delivery.
 
 After ordinary Portal signup in the natural Infra batch, pass the trusted
 signup record to the identity owner in a private file. Use
