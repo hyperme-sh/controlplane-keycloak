@@ -8,7 +8,7 @@ dependencies = []
 
 [dependency-groups]
 dev = ["pytest>=8.4.0"]
-native = ["docker>=7.1.0", "httpx>=0.28.1", "pyjwt[crypto]>=2.10.1", "controlplane-identity @ git+https://github.com/hyperme-sh/controlplane-identity.git@v0.15.0"]
+native = ["docker>=7.1.0", "httpx>=0.28.1", "pyjwt[crypto]>=2.15.1", "controlplane-identity @ git+https://github.com/hyperme-sh/controlplane-identity.git@v0.15.0"]
 
 [tool.uv]
 package = false

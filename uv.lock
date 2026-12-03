@@ -389,7 +389,7 @@ native = [
     { name = "controlplane-identity", git = "https://github.com/hyperme-sh/controlplane-identity.git?rev=v0.15.0" },
     { name = "docker", specifier = ">=7.1.0" },
     { name = "httpx", specifier = ">=0.28.1" },
-    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10.1" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1" },
 ]
 
 [[package]]
