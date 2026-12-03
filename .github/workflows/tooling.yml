@@ -23,7 +23,10 @@ jobs:
         run: |
           bash scripts/install-java.sh
           bash scripts/install-maven.sh
-      - run: bash scripts/check-tooling.sh
+      - name: Validate and retain the exact tooling archive
+        env:
+          RELEASE_ARTIFACT_DIR: ${{ runner.temp }}/keycloak-tested-tooling
+        run: bash scripts/check-tooling.sh
       - name: Qualify native closure tooling in a disposable realm
         run: bash scripts/check-native.sh
       - name: Collect the tested TEST provider
@@ -39,5 +42,18 @@ jobs:
         with:
           name: keycloak-test-provider
           path: ${{ runner.temp }}/keycloak-test-provider/
+          retention-days: 30
+          if-no-files-found: error
+      - name: Record the tested tooling archive checksums
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/keycloak-tested-tooling"
+          git -C "$GITHUB_WORKSPACE" rev-parse HEAD > revision
+          sha256sum controlplane-keycloak.tar.gz revision > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: keycloak-test-closure-tooling
+          path: ${{ runner.temp }}/keycloak-tested-tooling/
           retention-days: 30
           if-no-files-found: error

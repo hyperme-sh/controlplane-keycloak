@@ -333,9 +333,9 @@ tokens and reject the unselected human through the actual consumer validator.
 Pull requests and pushes to `main` run
 [`.github/workflows/tooling.yml`](.github/workflows/tooling.yml), preserving
 the existing offline checks and disposable-realm validation. Matching test
-inventories are checked by the scripts and summarized in the job log. Temporary
-archives and reports are not uploaded as Actions artifacts or wrapped in
-source-bundle containers. Public jobs use hosted runners; private jobs use
+inventories are checked by the scripts and summarized in the job log. Successful pushes to `main` upload the exact validated
+tooling archive as `keycloak-test-closure-tooling` with its source revision and SHA256
+checksums. Test reports remain temporary. Public jobs use hosted runners; private jobs use
 debrunners.
 [`.github/workflows/version-policy.yml`](.github/workflows/version-policy.yml)
 checks the version recorded for `pyproject.toml`.
@@ -473,3 +473,22 @@ native registration event, and active client session to that binding. A valid
 retry verifies the existing marker. The output reports only whether preparation
 or marking succeeded. Ordinary signup and profile edits carry no authority to
 set the marker.
+
+For continuous TEST execution, the private identity owner provisions
+`account-disposable-renter-marker` as a confidential service-account client. Disable browser flows,
+password grants, token exchange, full scope and refresh tokens. Scope its
+realm-management grants to `view-realm`, `view-events` and `manage-users` and set the
+access-token lifespan to at most five minutes. These grants cover the realm and
+profile policy reads, registration event reads, and the exact user and session
+lookup and marker update. Keycloak's manage-users permission can modify other
+user state, so keep this credential behind the private owner process. Portal
+has only the checkpoint socket.
+
+Provide the existing private TEST HTTPS admin URL in `KEYCLOAK_INTERNAL_URL` and the
+client secret through `KEYCLOAK_DISPOSABLE_CLIENT_SECRET_FILE`, which must be readable only by the identity
+owner. `--check-ready` verifies realm discovery, the administrator-only profile
+attribute and registration event configuration without changing them. Use the
+same secret file for `--signup-binding`. The owner obtains a new client-credentials bearer
+for each invocation and refuses refresh tokens, overlong bearer lifetimes and
+an unexpected issuer. The separate `--prepare` invocation uses the existing owner
+administrator token file.
