@@ -131,3 +131,10 @@ def test_classification_updates_the_age_gate_with_the_account_type():
     accounts.classify(admin, human_id, "human")
     assert admin.users[human_id]["attributes"]["account_type"] == ["human"]
     assert "TERMS_AND_CONDITIONS" in admin.users[human_id]["requiredActions"]
+
+
+def test_authentication_references_cover_every_supported_authenticator():
+    assert accounts.REFERENCES == {
+        "auth-username-password-form": "pwd", "auth-otp-form": "otp",
+        "webauthn-authenticator": "webauthn", "webauthn-authenticator-passwordless": "webauthn",
+    }
