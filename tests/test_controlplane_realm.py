@@ -207,9 +207,12 @@ def test_frontend_client_includes_portal_test_redirects() -> None:
     assert "https://portal.test.hyperme.sh/*" in redirects
     assert "https://portal.test.hyperme.sh/api/auth/callback" in redirects
     assert "https://portal.test.hyperme.sh/api/auth/callback/keycloak" in redirects
-    assert "http://localhost:3000" in origins
-    assert "http://127.0.0.1:3000" in origins
-    assert "https://portal.test.hyperme.sh" in origins
+    for expected_origin in (
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "https://portal.test.hyperme.sh",
+    ):
+        assert any(origin == expected_origin for origin in origins), expected_origin
     assert not any(
         c.get("clientId") == "controlplane-portal" for c in _realm()["clients"]
     )
