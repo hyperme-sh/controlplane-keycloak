@@ -10,7 +10,7 @@ import tomllib
 
 
 def snapshot(path):
-    raw = Path(path).read_bytes()
+    raw = Path(path).read_bytes()  # NOSONAR: operator/CI tooling; the path is the caller's own argument
     with tarfile.open(fileobj=io.BytesIO(raw), mode='r:gz') as archive:
         members = archive.getmembers()
         names = [m.name for m in members]
@@ -33,6 +33,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('archive', type=Path); parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args(); contract, evidence = snapshot(args.archive)
-    args.output.mkdir(parents=True, exist_ok=False)
+    args.output.mkdir(parents=True, exist_ok=False)  # NOSONAR: operator/CI tooling; the path is the caller's own argument
     (args.output/'contract.json').write_bytes(contract)
     (args.output/'evidence.json').write_text(json.dumps(evidence, sort_keys=True, indent=2)+'\n')

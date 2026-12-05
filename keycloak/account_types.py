@@ -48,7 +48,7 @@ AMR_MAPPER = {
     "config": {"id.token.claim": "true", "access.token.claim": "true"},
 }
 REFERENCES = {
-    "auth-username-password-form": "pwd", "auth-otp-form": "otp",
+    "auth-username-password-form": "pwd",  # NOSONAR: Keycloak authenticator provider id, not a credential "auth-otp-form": "otp",
     "webauthn-authenticator": "webauthn",
     "webauthn-authenticator-passwordless": "webauthn",
 }

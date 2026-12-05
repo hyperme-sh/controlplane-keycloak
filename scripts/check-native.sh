@@ -5,12 +5,12 @@ cd "$(dirname "$0")/.."
 unset PYTHONPATH UV_NO_SYNC SKIP_TESTCONTAINERS
 bash scripts/build-startup-provider.sh
 uv lock --check
-uv sync --frozen --group native --python 3.13
+uv sync --frozen --group native --python 3.13  # NOSONAR: locked dependencies; the project itself builds once here
 docker info >/dev/null
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-uv run --frozen --group native pytest -q tests_native --junitxml="$scratch/native-source.xml"
-uv run --frozen --group native python scripts/build_archive.py "$scratch"
+uv run --no-sync --group native pytest -q tests_native --junitxml="$scratch/native-source.xml"
+uv run --no-sync --group native python scripts/build_archive.py "$scratch"
 uv export --frozen --group native --no-emit-project --format requirements-txt --output-file "$scratch/requirements.txt" >/dev/null
 uv venv --python 3.13 "$scratch/venv"
 uv pip sync --python "$scratch/venv/bin/python" "$scratch/requirements.txt"
