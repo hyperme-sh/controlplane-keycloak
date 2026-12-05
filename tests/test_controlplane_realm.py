@@ -201,6 +201,7 @@ def test_frontend_client_includes_portal_test_redirects() -> None:
     frontend = clients[0]
     redirects = frontend["redirectUris"]
     origins = frontend["webOrigins"]
+    assert isinstance(origins, list)
     assert "http://localhost:3000/*" in redirects
     assert "http://127.0.0.1:3000/*" in redirects
     assert "https://portal.test.hyperme.sh/*" in redirects
