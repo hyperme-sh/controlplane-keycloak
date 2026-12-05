@@ -1,5 +1,5 @@
 """Build and verify a standalone tooling archive without generated files."""
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import sys
 import gzip
 import tarfile
@@ -22,12 +22,14 @@ archive_path = output / 'controlplane-keycloak.tar.gz'
 with archive_path.open('wb') as output_file, gzip.GzipFile(filename='', mode='wb', fileobj=output_file, mtime=0) as compressed:
     with tarfile.open(fileobj=compressed, mode='w', format=tarfile.USTAR_FORMAT) as archive:
         for name, path in sorted(expected.items()):
-            info = archive.gettarinfo(str(path), arcname=name)
-            info.uid = info.gid = 0
-            info.uname = info.gname = ''
-            info.mtime = 0
+            if PurePosixPath(name).is_absolute() or '..' in PurePosixPath(name).parts:
+                raise ValueError('Unsafe archive member name')
+            info = tarfile.TarInfo(name)
+            stat = path.stat()
+            info.size = stat.st_size
+            info.mode = stat.st_mode & 0o7777
             with path.open('rb') as source:
-                archive.addfile(info, source)
+                archive.addfile(info, source)  # NOSONAR: writes repo-relative names built from fixed folders and checked above
 with tarfile.open(archive_path) as archive:
     members = archive.getmembers()
     assert len(members) == len(expected) and {m.name for m in members} == set(expected)

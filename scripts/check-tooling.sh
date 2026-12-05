@@ -4,13 +4,13 @@ cd "$(dirname "$0")/.."
 unset PYTHONPATH UV_NO_SYNC
 bash scripts/build-startup-provider.sh
 uv lock --check
-uv sync --frozen --python 3.13
-uv run --frozen python -m compileall -q keycloak
+uv sync --frozen --python 3.13  # NOSONAR: locked dependencies; the project itself builds once here
+uv run --no-sync python -m compileall -q keycloak
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-uv run --frozen pytest -q tests tests_tools --junitxml="$scratch/source.xml"
-uv run --frozen python scripts/build_archive.py "$scratch"
-uv run --frozen python scripts/export_release_contract.py "$scratch/controlplane-keycloak.tar.gz" --output "$scratch/contract"
+uv run --no-sync pytest -q tests tests_tools --junitxml="$scratch/source.xml"
+uv run --no-sync python scripts/build_archive.py "$scratch"
+uv run --no-sync python scripts/export_release_contract.py "$scratch/controlplane-keycloak.tar.gz" --output "$scratch/contract"
 # Historical qualification manifests describe their original archive. Current
 # PRs validate the archive built above against this checkout and its tests.
 
