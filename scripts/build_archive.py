@@ -20,7 +20,7 @@ files.append(provider)
 expected = {p.relative_to(root).as_posix(): p for p in files}
 archive_path = output / 'controlplane-keycloak.tar.gz'
 with archive_path.open('wb') as output_file, gzip.GzipFile(filename='', mode='wb', fileobj=output_file, mtime=0) as compressed:
-    with tarfile.open(fileobj=compressed, mode='w', format=tarfile.USTAR_FORMAT) as archive:
+    with tarfile.TarFile(fileobj=compressed, mode='w', format=tarfile.USTAR_FORMAT) as archive:
         for name, path in sorted(expected.items()):
             if PurePosixPath(name).is_absolute() or '..' in PurePosixPath(name).parts:
                 raise ValueError('Unsafe archive member name')
