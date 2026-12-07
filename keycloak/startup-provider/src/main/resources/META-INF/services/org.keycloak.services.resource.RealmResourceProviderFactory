@@ -1,1 +1,2 @@
 sh.hyperme.startup.StartupObserverFactory
+sh.hyperme.startup.OwnerProofResourceFactory
