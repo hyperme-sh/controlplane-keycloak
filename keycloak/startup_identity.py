@@ -78,7 +78,12 @@ def observe_fyberlabs_site(admin, config, person, stamp):
     path = '/users/' + quote(subject, safe='')
     provider = admin.get_optional('/identity-provider/instances/' + alias)
     settings = (provider or {}).get('config', {})
-    if (not provider or provider.get('providerId') != 'oidc' or provider.get('enabled') is not True
+    bases = ('https://login.microsoftonline.com/' + tenant for tenant in ('common', 'organizations', entra['tenant_id']))
+    endpoints_match = any(settings.get('jwksUrl') == base + '/discovery/v2.0/keys'
+                          and settings.get('tokenUrl') == base + '/oauth2/v2.0/token' for base in bases)
+    if (not provider or provider.get('alias') != alias or provider.get('providerId') != 'oidc'
+            or provider.get('enabled') is not True or not endpoints_match
+            or str(settings.get('disableNonce', '')).lower() == 'true'
             or settings.get('clientId') != entra['audience'] or settings.get('validateSignature') != 'true'
             or settings.get('useJwksUrl') != 'true' or entra['issuer'] not in settings.get('issuer', '').split(',')):
         raise StartupConflict('Configured site broker differs from owner proof')

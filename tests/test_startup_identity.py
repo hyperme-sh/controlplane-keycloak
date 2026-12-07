@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 from urllib.parse import unquote
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -137,12 +138,20 @@ class StartupTests(unittest.TestCase):
         self.person['mapping_sha256'] = self.acl['mapping_sha256'] = fingerprint(c)
         admin = Admin(c)
         admin.provider['providerId'] = 'oidc'
+        settings = admin.provider['config']
+        base = 'https://login.microsoftonline.com/common'
+        settings.update(jwksUrl=base + '/discovery/v2.0/keys', tokenUrl=base + '/oauth2/v2.0/token')
         subject = self.person['broker_subject']
         admin.users[subject] = {'id': subject, 'enabled': True}
         admin.links[subject] = [{'identityProvider': 'microsoft-hyperme', 'userId': body['entra']['subject']}]
         before = copy.deepcopy(admin.__dict__)
         self.assertEqual(reconcile(admin, c, self.person, self.acl)['broker_subject'], subject)
         self.assertEqual(admin.__dict__, before)
+        for key, value in [('disableNonce', 'True'), ('jwksUrl', 'https://wrong.invalid/keys'),
+                           ('tokenUrl', 'https://login.microsoftonline.com/organizations/oauth2/v2.0/token')]:
+            with self.subTest(key=key), patch.dict(settings, {key: value}):
+                with self.assertRaisesRegex(StartupConflict, 'site broker differs'):
+                    reconcile(admin, c, self.person, self.acl)
         admin.links[subject][0]['userId'] = body['entra']['object_id']
         with self.assertRaisesRegex(StartupConflict, 'upstream subject'):
             reconcile(admin, c, self.person, self.acl)

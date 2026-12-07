@@ -50,7 +50,7 @@ public final class OwnerProofMapper extends AbstractIdentityProviderMapper {
         var config = provider.getConfig();
         String microsoft = "https://login.microsoftonline.com/";
         return audience.equals(config.get("clientId")) && "true".equals(config.get("validateSignature"))
-                && "true".equals(config.get("useJwksUrl")) && !"true".equals(config.get("disableNonce"))
+                && "true".equals(config.get("useJwksUrl")) && !"true".equalsIgnoreCase(config.get("disableNonce"))
                 && Arrays.asList(config.getOrDefault("issuer", "").split(",")).contains(microsoft + directory + "/v2.0")
                 && List.of("common", "organizations", directory).stream().anyMatch(tenant ->
                         (microsoft + tenant + "/discovery/v2.0/keys").equals(config.get("jwksUrl"))
