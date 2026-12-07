@@ -367,6 +367,14 @@ from application permissions. Conflicting email labels, profile attributes,
 broker configuration or prior mappings fail closed. Profile mapping attributes
 are administrator-only; retries reuse the same user and link.
 
+The production hyperme.sh site uses the ordinary `microsoft-hyperme` OIDC
+provider. The `hyperme-owner-proof` mapper selects the declared owner's
+verified Entra claims during Portal login. Its realm resource checks the
+active owner's cookie, current declaration, short expiry and exact federated
+link before exporting the owner fields. The startup reconciler observes that
+existing site link and checks realm-admin policy without changing the site
+provider or the linked user.
+
 The `startup-entra` provider extends Keycloak 26.5 OIDC validation. After
 signature, issuer, audience and nonce validation, it accepts only the configured
 Entra v2 `iss`/`tid`/`oid`/`sub` tuple and supplies verified tenant/account session

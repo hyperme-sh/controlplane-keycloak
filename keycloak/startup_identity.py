@@ -70,6 +70,38 @@ def observe_scoped(config, person, acl, fetch):
             'broker_subject': subject, 'keycloak_admin': False, 'application_permissions': []}
 
 
+def observe_fyberlabs_site(admin, config, person, stamp):
+    """A completed site login already owns the user and the federated link."""
+    entra = config['binding']['entra']
+    alias = entra['broker']
+    subject = person['broker_subject']
+    path = '/users/' + quote(subject, safe='')
+    provider = admin.get_optional('/identity-provider/instances/' + alias)
+    settings = (provider or {}).get('config', {})
+    bases = ('https://login.microsoftonline.com/' + tenant for tenant in ('common', 'organizations', entra['tenant_id']))
+    endpoints_match = any(settings.get('jwksUrl') == base + '/discovery/v2.0/keys'
+                          and settings.get('tokenUrl') == base + '/oauth2/v2.0/token' for base in bases)
+    if (not provider or provider.get('alias') != alias or provider.get('providerId') != 'oidc'
+            or provider.get('enabled') is not True or not endpoints_match
+            or str(settings.get('disableNonce', '')).lower() == 'true'
+            or settings.get('clientId') != entra['audience'] or settings.get('validateSignature') != 'true'
+            or settings.get('useJwksUrl') != 'true' or entra['issuer'] not in settings.get('issuer', '').split(',')):
+        raise StartupConflict('Configured site broker differs from owner proof')
+    user = admin.get_optional(path)
+    if not user or user.get('enabled') is not True or user.get('id') != subject:
+        raise StartupConflict('Bound owner has no active site login')
+    links = [row for row in admin.get(path + '/federated-identity') if row['identityProvider'] == alias]
+    if len(links) != 1 or links[0]['userId'] != entra['subject']:
+        raise StartupConflict('Site login differs from the verified upstream subject')
+    management, = admin.get('/clients?clientId=realm-management')
+    roles = admin.get(path + '/role-mappings/clients/' + quote(management['id'], safe='') + '/composite')
+    if config['binding']['keycloak_admin']['enabled'] or any(role['name'] == 'realm-admin' for role in roles):
+        raise StartupConflict('Site owner realm administrator policy differs')
+    return {'status': 'reconciled', 'schema_version': 1, 'mapping_sha256': stamp,
+            'person_id': person['person_id'], 'broker_subject': subject,
+            'keycloak_admin': False, 'application_permissions': []}
+
+
 def reconcile(admin,config,person,acl,*,entra_secret=None):
     config=validate(config)
     realm=config['binding']['keycloak_admin']['realm']
@@ -79,6 +111,8 @@ def reconcile(admin,config,person,acl,*,entra_secret=None):
         return observe_synthetic(admin, config, person, stamp)
     first_fyberlabs = set(config['binding']['organizations']) == {'fyberlabs'}
     entra=config['binding']['entra'];alias=entra['broker'];provider_path='/identity-provider/instances/'+quote(alias,safe='')
+    if first_fyberlabs and alias == 'microsoft-hyperme':
+        return observe_fyberlabs_site(admin, config, person, stamp)
     subject=person['broker_subject'];encoded=quote(subject,safe='')
     username='startup-'+person['person_id']
     current=admin.get_optional('/users/'+encoded)
