@@ -42,7 +42,7 @@ public final class OwnerProofResourceFactory implements RealmResourceProviderFac
             String note = login.getNote(OwnerProofMapper.NOTE);
             String expires = login.getNote(OwnerProofMapper.NOTE + ".expires");
             if (!OwnerProofMapper.SITE.equals(login.getNote("identity_provider")) || note == null || note.isEmpty()
-                    || expires == null || Long.parseLong(expires) <= org.keycloak.common.util.Time.currentTime())
+                    || !fresh(expires, java.time.Instant.now().getEpochSecond()))
                 return response(403, null);
             var proof = JsonSerialization.readValue(note, OwnerProofMapper.Proof.class);
             var provider = session.identityProviders().getByAlias(OwnerProofMapper.SITE);
@@ -57,6 +57,16 @@ public final class OwnerProofResourceFactory implements RealmResourceProviderFac
                     || !proof.object_id().equals(declaration.get("account"))
                     || !proof.audience().equals(declaration.get("audience"))) return response(403, null);
             return response(200, proof);
+        }
+
+        static boolean fresh(String value, long now) {
+            if (value == null) return false;
+            try {
+                long expires = Long.parseLong(value);
+                return expires > now && expires <= now + OwnerProofMapper.MAX_AGE;
+            } catch (NumberFormatException invalid) {
+                return false;
+            }
         }
 
         private static Response response(int status, Object body) {

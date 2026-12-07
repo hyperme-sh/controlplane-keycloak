@@ -123,6 +123,30 @@ class StartupTests(unittest.TestCase):
             observe_scoped(config, person | {'broker_subject': upstream}, acl, fetch)
         fetch.assert_not_called()
 
+    def test_fyberlabs_site_observes_existing_owner_without_changing_the_broker(self):
+        from startup_contract import binding_fingerprint
+        c = self.config
+        body = c['binding']
+        body['organizations'] = {'fyberlabs': body['organizations']['fyberlabs'] | {'roles': ['owner']}}
+        body['platform_admin'] = {'hyperme.sh': False, 'spanopticon': False}
+        body['keycloak_admin'] = {'realm': 'controlplane', 'enabled': False}
+        body['entra']['broker'] = 'microsoft-hyperme'
+        c['owner'].update(network_id='hyperme.sh', broker={
+            'issuer': 'https://auth.hyperme.sh/realms/controlplane', 'audience': 'controlplane-frontend'})
+        c['binding_sha256'] = binding_fingerprint(body)
+        self.person['mapping_sha256'] = self.acl['mapping_sha256'] = fingerprint(c)
+        admin = Admin(c)
+        admin.provider['providerId'] = 'oidc'
+        subject = self.person['broker_subject']
+        admin.users[subject] = {'id': subject, 'enabled': True}
+        admin.links[subject] = [{'identityProvider': 'microsoft-hyperme', 'userId': body['entra']['subject']}]
+        before = copy.deepcopy(admin.__dict__)
+        self.assertEqual(reconcile(admin, c, self.person, self.acl)['broker_subject'], subject)
+        self.assertEqual(admin.__dict__, before)
+        admin.links[subject][0]['userId'] = body['entra']['object_id']
+        with self.assertRaisesRegex(StartupConflict, 'upstream subject'):
+            reconcile(admin, c, self.person, self.acl)
+
     def test_first_run_and_retry_keep_one_identity_and_separate_admin(self):
         first=reconcile(self.admin,self.config,self.person,self.acl)
         before=copy.deepcopy(self.admin.__dict__)

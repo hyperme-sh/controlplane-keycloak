@@ -93,7 +93,7 @@ public final class OwnerProofMapper extends AbstractIdentityProviderMapper {
         context.setSessionNote(NOTE, "");
         if (!trustedProvider(context.getIdpConfig(), expected.get("directory"), expected.get("audience"))
                 || !(context.getContextData().get(OIDCIdentityProvider.VALIDATED_ID_TOKEN) instanceof JsonWebToken token)) return;
-        Proof proof = select(token, context.getId(), expected, org.keycloak.common.util.Time.currentTime());
+        Proof proof = select(token, context.getId(), expected, java.time.Instant.now().getEpochSecond());
         if (proof != null) {
             try {
                 context.setSessionNote(NOTE, JsonSerialization.writeValueAsString(proof));
