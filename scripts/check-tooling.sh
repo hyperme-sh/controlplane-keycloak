@@ -10,9 +10,6 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 uv run --no-sync pytest -q tests tests_tools --junitxml="$scratch/source.xml"
 uv run --no-sync python scripts/build_archive.py "$scratch"
-uv run --no-sync python scripts/export_release_contract.py "$scratch/controlplane-keycloak.tar.gz" --output "$scratch/contract"
-# Historical qualification manifests describe their original archive. Current
-# PRs validate the archive built above against this checkout and its tests.
 
 uv export --frozen --no-emit-project --format requirements-txt --output-file "$scratch/requirements.txt" >/dev/null
 uv venv --python 3.13 "$scratch/venv"
@@ -22,7 +19,8 @@ uv pip sync --python "$scratch/venv/bin/python" "$scratch/requirements.txt"
 python3 scripts/verify-test-results.py "$scratch/source.xml" "$scratch/archive.xml"
 if [[ -n "${TEST_EVIDENCE_DIR:-}" ]]; then
   mkdir -p "$TEST_EVIDENCE_DIR"
-  cp "$scratch/source.xml" "$scratch/archive.xml" "$scratch/contract/evidence.json" "$TEST_EVIDENCE_DIR/"
+  (cd "$scratch" && sha256sum controlplane-keycloak.tar.gz) > "$TEST_EVIDENCE_DIR/archive.sha256"
+  cp "$scratch/source.xml" "$scratch/archive.xml" "$TEST_EVIDENCE_DIR/"
 fi
 
 # Retain the exact validated bytes for the release channel; never rebuild them.
