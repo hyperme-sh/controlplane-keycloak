@@ -338,7 +338,7 @@ checks the version recorded for `pyproject.toml`.
 
 ## Release and versioning
 
-This checkout's project is `controlplane-keycloak-checks` **0.1.0**
+This checkout's project is `controlplane-keycloak-checks` **0.1.1**
 (`pyproject.toml`), on release line `0.1`. The package
 publisher is retired. The historical
 [v0.24.1 release](https://github.com/hyperme-sh/controlplane-keycloak/releases/tag/v0.24.1)
