@@ -54,7 +54,8 @@ def test_idp_secrets_are_env_placeholders_not_live_values() -> None:
 def test_mfa_is_optional_but_configured() -> None:
     realm = _realm()
     assert realm["otpPolicyType"] == "totp"
-    assert "ES256" in realm["webAuthnPolicySignatureAlgorithms"]
+    for field in ("webAuthnPolicySignatureAlgorithms", "webAuthnPolicyPasswordlessSignatureAlgorithms"):
+        assert realm[field] == ["ES384", "RS256"]
     actions = {a["alias"]: a for a in realm["requiredActions"]}
     for alias in (
         "CONFIGURE_TOTP",

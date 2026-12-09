@@ -24,7 +24,7 @@
   ],
   "webAuthnPolicyRpEntityName": "Control Plane",
   "webAuthnPolicySignatureAlgorithms": [
-    "ES256",
+    "ES384",
     "RS256"
   ],
   "webAuthnPolicyRpId": "",
@@ -37,7 +37,7 @@
   "webAuthnPolicyAcceptableAaguids": [],
   "webAuthnPolicyPasswordlessRpEntityName": "Control Plane",
   "webAuthnPolicyPasswordlessSignatureAlgorithms": [
-    "ES256",
+    "ES384",
     "RS256"
   ],
   "webAuthnPolicyPasswordlessRpId": "",
