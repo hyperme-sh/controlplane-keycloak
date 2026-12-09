@@ -19,7 +19,7 @@ def test_production_import_leaves_login_disabled():
     assert realm["realm"] == "controlplane"
     assert realm["sslRequired"] == "all"
     for field in ("webAuthnPolicySignatureAlgorithms", "webAuthnPolicyPasswordlessSignatureAlgorithms"):
-        assert realm[field] == ["ES384", "RS256"]
+        assert realm[field] == ["ES384"]
     assert not realm["users"] and not realm["identityProviders"]
     for client in realm["clients"]:
         assert client["redirectUris"] == [CALLBACKS[client["clientId"]]]

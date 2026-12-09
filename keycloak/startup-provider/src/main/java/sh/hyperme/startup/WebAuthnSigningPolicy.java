@@ -6,7 +6,6 @@ import com.webauthn4j.data.AuthenticationParameters;
 import com.webauthn4j.data.attestation.authenticator.COSEKey;
 import com.webauthn4j.data.attestation.authenticator.Curve;
 import com.webauthn4j.data.attestation.authenticator.EC2COSEKey;
-import com.webauthn4j.data.attestation.authenticator.RSACOSEKey;
 import com.webauthn4j.data.attestation.statement.COSEAlgorithmIdentifier;
 import com.webauthn4j.verifier.exception.BadSignatureException;
 
@@ -16,7 +15,6 @@ final class WebAuthnSigningPolicy {
     static void requireAllowed(COSEKey key) {
         if (key instanceof EC2COSEKey ec && Curve.SECP384R1.equals(ec.getCurve())
                 && COSEAlgorithmIdentifier.ES384.equals(ec.getAlgorithm())) return;
-        if (key instanceof RSACOSEKey && COSEAlgorithmIdentifier.RS256.equals(key.getAlgorithm())) return;
         throw new BadSignatureException("Unsupported WebAuthn credential signing algorithm");
     }
 

@@ -55,7 +55,7 @@ def test_mfa_is_optional_but_configured() -> None:
     realm = _realm()
     assert realm["otpPolicyType"] == "totp"
     for field in ("webAuthnPolicySignatureAlgorithms", "webAuthnPolicyPasswordlessSignatureAlgorithms"):
-        assert realm[field] == ["ES384", "RS256"]
+        assert realm[field] == ["ES384"]
     actions = {a["alias"]: a for a in realm["requiredActions"]}
     for alias in (
         "CONFIGURE_TOTP",

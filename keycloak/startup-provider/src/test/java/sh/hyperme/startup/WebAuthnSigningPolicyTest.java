@@ -2,6 +2,8 @@ package sh.hyperme.startup;
 
 import java.security.KeyPairGenerator;
 import java.security.interfaces.ECPublicKey;
+import java.security.interfaces.RSAPublicKey;
+import com.webauthn4j.data.attestation.authenticator.RSACOSEKey;
 import java.security.spec.ECGenParameterSpec;
 import com.webauthn4j.data.attestation.authenticator.EC2COSEKey;
 import com.webauthn4j.data.attestation.statement.COSEAlgorithmIdentifier;
@@ -17,6 +19,8 @@ class WebAuthnSigningPolicyTest {
     }
 
     @Test void checksBothCurveAndAlgorithm() throws Exception {
+        var rsa = (RSAPublicKey) KeyPairGenerator.getInstance("RSA").generateKeyPair().getPublic();
+        assertThrows(BadSignatureException.class, () -> WebAuthnSigningPolicy.requireAllowed(RSACOSEKey.create(rsa, COSEAlgorithmIdentifier.RS256)));
         var p256 = publicKey("secp256r1");
         var p384 = publicKey("secp384r1");
         assertDoesNotThrow(() -> WebAuthnSigningPolicy.requireAllowed(EC2COSEKey.create(p384, COSEAlgorithmIdentifier.ES384)));

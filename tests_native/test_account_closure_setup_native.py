@@ -65,7 +65,7 @@ def provider(tmp_path_factory):
                          "KC_BOOTSTRAP_ADMIN_PASSWORD": secret},
             extra_hosts={"host.docker.internal":"host-gateway"},
             ports={"8443/tcp": ("127.0.0.1", canary_port)},
-            volumes={str(ROOT/"keycloak/themes/hypermesh"):{"bind":"/opt/keycloak/themes/hypermesh","mode":"ro"},str(ROOT/"keycloak/startup-provider/target/startup-entra-provider-0.1.0.jar"):{"bind":"/opt/keycloak/providers/startup-entra.jar","mode":"ro"},str(cert_path):{"bind":"/tmp/startup-cert.pem","mode":"ro"},str(key_path):{"bind":"/tmp/startup-key.pem","mode":"ro"},str(opt_in):{"bind":"/opt/keycloak/conf/startup-otp-labels.enabled","mode":"ro"}}, detach=True)
+            volumes={str(ROOT/"keycloak/themes/hypermesh"):{"bind":"/opt/keycloak/themes/hypermesh","mode":"ro"},str(ROOT/"keycloak/startup-provider/target/startup-entra-provider-0.1.1.jar"):{"bind":"/opt/keycloak/providers/startup-entra.jar","mode":"ro"},str(cert_path):{"bind":"/tmp/startup-cert.pem","mode":"ro"},str(key_path):{"bind":"/tmp/startup-key.pem","mode":"ro"},str(opt_in):{"bind":"/opt/keycloak/conf/startup-otp-labels.enabled","mode":"ro"}}, detach=True)
         container.reload()
         binding = container.attrs["NetworkSettings"]["Ports"]["8443/tcp"][0]
         assert binding["HostIp"] == "127.0.0.1"
