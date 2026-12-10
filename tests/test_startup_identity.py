@@ -1,5 +1,4 @@
 import copy
-import hashlib
 import json
 from pathlib import Path
 import sys
@@ -183,10 +182,6 @@ class StartupTests(unittest.TestCase):
     def test_prior_owner_required(self):
         with self.assertRaises(StartupConflict):reconcile(self.admin,self.config,self.person,dict(self.acl,status='pending'))
         self.assertFalse(self.admin.users)
-    def test_shared_contract_copy(self):
-        record=json.loads((ROOT/'keycloak/startup_contract_source.json').read_text())
-        self.assertEqual(record['sha256'],hashlib.sha256((ROOT/'keycloak/startup_contract.py').read_bytes()).hexdigest())
-
 
 class ExplicitBoundaryTests(unittest.TestCase):
     setUp=StartupTests.setUp

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "versions": {
-    "pyproject.toml": "0.1.0"
+    "pyproject.toml": "0.1.1"
   },
   "restorations": [
     {
@@ -46,10 +46,10 @@
     "hypermesh-gateway-service": "0.1.0",
     "controlplane-api": "0.23.0",
     "controlplane-legacy-auth-bridge": "0.1.0",
-    "controlplane-identity": "0.15.0",
+    "controlplane-identity": "0.16.1",
     "hypermesh-orchestrator": "0.1.0",
     "hypermesh": "0.1.0",
-    "controlplane-keycloak-checks": "0.1.0",
+    "controlplane-keycloak-checks": "0.1.1",
     "controlplane-tenancy": "0.14.0",
     "controlplane-owner-integration": "0.1.0",
     "spanopticon-tests": "0.2.0",
