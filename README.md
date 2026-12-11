@@ -18,6 +18,11 @@ editing the JSON later does not update a running realm. These helpers are that
 update path. Broker client secrets stay in the operator's environment and are
 never written back into the repository.
 
+Passkeys in the controlplane realm require ES384 with a P-384 key for
+registration and sign-in. Existing credentials using another algorithm need
+replacement. Microsoft and Google sign-in continue to use their configured
+upstream token verification.
+
 ## How it works
 
 The realm file is the source of truth for clients, scopes, protocol mappers,
@@ -338,7 +343,7 @@ checks the version recorded for `pyproject.toml`.
 
 ## Release and versioning
 
-This checkout's project is `controlplane-keycloak-checks` **0.1.1**
+This checkout's project is `controlplane-keycloak-checks` **0.1.2**
 (`pyproject.toml`), on release line `0.1`. The package
 publisher is retired. The historical
 [v0.24.1 release](https://github.com/hyperme-sh/controlplane-keycloak/releases/tag/v0.24.1)
