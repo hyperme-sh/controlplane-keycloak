@@ -51,6 +51,8 @@ def render(callbacks):
         "realm": "controlplane",
         "enabled": True,
         "sslRequired": "all",
+        "webAuthnPolicySignatureAlgorithms": ["ES384"],
+        "webAuthnPolicyPasswordlessSignatureAlgorithms": ["ES384"],
         "registrationAllowed": False,
         "resetPasswordAllowed": False,
         "bruteForceProtected": True,
