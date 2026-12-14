@@ -88,6 +88,8 @@ def test_mapped_client_brands_otp_enrollment_on_the_retained_provider(provider):
                      'redirectUris': [callback],
                      'attributes': {'startup.otp.label.test.s3r.ch': 'test.s3r.ch'}}],
         'users': [{'username': username, 'enabled': True, 'requiredActions': ['CONFIGURE_TOTP'],
+                   'firstName': 'Fixture', 'lastName': 'Member', 'email': 'otp-member@example.invalid',
+                   'emailVerified': True,
                    'credentials': [{'type': 'password', 'value': password, 'temporary': False}]}],
     })
     assert created.status_code == 201
