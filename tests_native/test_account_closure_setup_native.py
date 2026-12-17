@@ -17,7 +17,8 @@ setup = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(setup)
 
 
-KEYCLOAK_IMAGE = "quay.io/keycloak/keycloak@sha256:8d44614c74798322c4e07fbe0ecb15cfbb5879d69b484628555f58ade06f0d8c"
+# Keycloak 26.8.3 upstream OCI index.
+KEYCLOAK_IMAGE = "quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222"
 
 
 @pytest.fixture(scope="module")
@@ -237,8 +238,10 @@ def test_native_disabled_credentials_exact_human_ai_grants_and_runtime_permissio
 
     root = f"/admin/realms/{realm}"
     target = humans[1][0]
+    admin_scope, = (scope["id"] for scope in admin.get("/client-scopes") if scope["name"] == "kc-admin-api")
     for name, native in clients.items():
-        # Only this isolated test realm is activated to prove actual permissions.
+        # The built-in scope adds the Admin API audience without granting roles.
+        admin.put(f"/clients/{native['id']}/default-client-scopes/{admin_scope}", {})
         admin.put("/clients/" + native["id"], {"enabled": True})
         value, claims = verified_token(transport, base, realm, name, subject=subjects[name], secret=reader if name == setup.READER else worker)
         expected = {"view-users", "query-users", "query-groups"} if name == setup.READER else {"manage-users"}
@@ -282,8 +285,9 @@ def test_native_startup_reconciliation_and_admin_separation(provider):
     person={'person_id':subject,'broker_subject':subject,'tenant_id':config['owner']['tenant_id'],'status':'bound','mapping_sha256':stamp}
     acl={'person_id':subject,'status':'reconciled','mapping_sha256':stamp}
     issuer='https://login.microsoftonline.com/'+config['binding']['entra']['tenant_id']+'/v2.0'
+    broker_secret = uuid.uuid4().hex
     admin.post('/identity-provider/instances',{'alias':config['binding']['entra']['broker'],'providerId':'startup-entra','enabled':True,
-        'config':{'issuer':issuer,'validateSignature':'true','useJwksUrl':'true','clientId':config['binding']['entra']['audience'],'clientSecret':uuid.uuid4().hex,
+        'config':{'issuer':issuer,'validateSignature':'true','useJwksUrl':'true','clientId':config['binding']['entra']['audience'],'clientSecret':broker_secret,
             'authorizationUrl':issuer+'/authorize','tokenUrl':issuer+'/token','jwksUrl':issuer+'/keys'}})
     result=reconcile(native,config,person,acl)
     assert result==reconcile(native,config,person,acl)
@@ -311,7 +315,8 @@ def test_native_startup_reconciliation_and_admin_separation(provider):
     with upstream(config) as (upstream_url,state):
         broker=admin.get('/identity-provider/instances/'+config['binding']['entra']['broker'])
         broker['config'].update(authorizationUrl=upstream_url+'/authorize',tokenUrl=upstream_url+'/token',
-            jwksUrl=upstream_url+'/keys',disableUserInfo='true',defaultScope='openid profile email')
+            jwksUrl=upstream_url+'/keys',disableUserInfo='true',defaultScope='openid profile email',
+            clientSecret=broker_secret)
         admin.put('/identity-provider/instances/'+config['binding']['entra']['broker'],broker)
         claims=broker_login(transport,base,realm,config,state)
         assert claims is not None
@@ -428,7 +433,7 @@ def test_disposable_marker_follows_native_portal_registration(provider, monkeypa
             "clientId": disposable.MARKER_CLIENT, "protocol": "openid-connect", "enabled": True,
             "publicClient": False, "serviceAccountsEnabled": True, "clientAuthenticatorType": "client-secret",
             "standardFlowEnabled": False, "directAccessGrantsEnabled": False, "fullScopeAllowed": False,
-            "secret": marker_secret, "defaultClientScopes": ["basic", "roles"],
+            "secret": marker_secret, "defaultClientScopes": ["basic", "roles", "kc-admin-api"],
             "attributes": {"access.token.lifespan": "120", "client_credentials.use_refresh_token": "false"},
         })
         marker_id = setup.client(scoped, disposable.MARKER_CLIENT)["id"]

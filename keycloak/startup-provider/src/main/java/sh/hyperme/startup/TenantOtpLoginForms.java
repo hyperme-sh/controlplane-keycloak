@@ -86,6 +86,8 @@ final class TenantOtpLoginForms extends FreeMarkerLoginFormsProvider {
             if (label != null) {
                 RealmModel brandedRealm = labelledRealm(realm, label);
                 attributes.put("realm", new RealmBean(brandedRealm));
+                // Newer Keycloak themes read the title prepared before this hook.
+                attributes.put("title", getMessage("loginTitle", label));
                 if (attributes.get("msg") instanceof TemplateMethodModelEx messages) {
                     attributes.put("msg", (TemplateMethodModelEx) args -> {
                         String text = args.size() == 1 ? otpMessage(templateName, args.getFirst().toString(), label) : null;
