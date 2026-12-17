@@ -322,7 +322,7 @@ helpers, and the archive. Live broker login and the identity seed need a
 disposable Keycloak and the environment variables above.
 
 `bash scripts/check-native.sh` separately runs the transferred closure regression
-against a digest-pinned Keycloak 26.8.2 container. Docker is required; missing Docker
+against a digest-pinned Keycloak 26.8.3 container. Docker is required; missing Docker
 fails this lane rather than skipping it. Each source/archive run creates its own
 realm with random credentials, binds HTTP only to an ephemeral loopback port and
 removes its container and anonymous volumes on exit. No configured realm or

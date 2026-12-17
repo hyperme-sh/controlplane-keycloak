@@ -17,8 +17,8 @@ setup = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(setup)
 
 
-# Keycloak 26.8.2 upstream OCI index.
-KEYCLOAK_IMAGE = "quay.io/keycloak/keycloak@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406"
+# Keycloak 26.8.3 upstream OCI index.
+KEYCLOAK_IMAGE = "quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222"
 
 
 @pytest.fixture(scope="module")
