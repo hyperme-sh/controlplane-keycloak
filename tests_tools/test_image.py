@@ -1,0 +1,31 @@
+import importlib.util
+from pathlib import Path
+from xml.etree import ElementTree
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("image", ROOT / "scripts/image.py")
+image = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(image)
+
+
+def test_provider_and_runtime_share_pin():
+    pom = ElementTree.parse(image.POM)
+    services = [d for d in pom.findall("{*}dependencies/{*}dependency")
+                if d.findtext("{*}artifactId") == "keycloak-services"]
+    assert len(services) == 1
+    assert services[0].findtext("{*}version") == "${keycloak.version}"
+    assert image.upstream().startswith("quay.io/keycloak/keycloak:")
+    dockerfile = (ROOT / "keycloak/runtime/Dockerfile").read_text()
+    assert "FROM ${KEYCLOAK_BASE}" in dockerfile
+    assert "startup-owner-provider.jar" in dockerfile
+    assert 'ENTRYPOINT ["/opt/keycloak/bin/keycloak-aca"]' in dockerfile
+
+
+def test_patch_allocation(monkeypatch):
+    monkeypatch.setattr(image, "upstream", lambda: "example:2.3.4@sha256:fixture")
+    assert image.next_tag([]) == "v2.3.5"
+    assert image.next_tag(["latest", "v2.3.9", "v2.3.10", "v2.3.12-rc", "v1.9.99"]) == "v2.3.11"
+    with pytest.raises(ValueError):
+        image.next_tag(None)

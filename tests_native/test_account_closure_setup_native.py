@@ -2,6 +2,7 @@
 
 import importlib.util
 import uuid
+from xml.etree import ElementTree
 from pathlib import Path
 
 import docker
@@ -17,8 +18,9 @@ setup = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(setup)
 
 
-# Keycloak 26.8.3 upstream OCI index.
-KEYCLOAK_IMAGE = "quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222"
+
+pin = ElementTree.parse(ROOT / "keycloak/startup-provider/pom.xml").find("{*}properties")
+KEYCLOAK_IMAGE = "quay.io/keycloak/keycloak@" + pin.findtext("{*}keycloak.digest")
 
 
 @pytest.fixture(scope="module")
