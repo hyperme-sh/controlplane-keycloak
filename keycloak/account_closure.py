@@ -293,9 +293,13 @@ SHARED_MAPPERS = {
 
 
 def validate_shared_scope(admin, scope):
-    if not scope.get("id") or scope.get("protocol") != "openid-connect":
+    if not scope.get("id"):
         raise ClosureSetupError("Native shared scope unavailable")
     path = "/client-scopes/" + quote(scope["id"], safe="")
+    details = admin.get(path)
+    if (not isinstance(details, dict) or details.get("id") != scope["id"]
+            or details.get("name") != scope["name"] or details.get("protocol") != "openid-connect"):
+        raise ClosureSetupError("Native shared scope identity differs")
     grants = admin.get(path + "/scope-mappings")
     if (not isinstance(grants, dict) or rows(grants.get("realmMappings", []))
             or grants.get("clientMappings", {}) != {}):

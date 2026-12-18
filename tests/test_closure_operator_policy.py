@@ -121,7 +121,7 @@ def credential_inventory(request):
         "/clients?clientId=" + name: [{"id": "credential", "clientId": name}],
         base: spec,
         base + "/client-secret": {"value": "x" * 64},
-        base + "/default-client-scopes": [{"id": item, "name": item, "protocol": "openid-connect"} for item in spec["defaultClientScopes"]],
+        base + "/default-client-scopes": [{"id": item, "name": item} for item in spec["defaultClientScopes"]],
         base + "/optional-client-scopes": [],
         base + "/protocol-mappers/models": spec["protocolMappers"],
         base + "/service-account-user": user,
@@ -137,6 +137,7 @@ def credential_inventory(request):
     }
     for scope in spec["defaultClientScopes"]:
         path = "/client-scopes/" + scope
+        replies[path] = {"id": scope, "name": scope, "protocol": "openid-connect"}
         replies[path + "/scope-mappings"] = {}
         replies[path + "/protocol-mappers/models"] = [
             {"name": label, "protocol": "openid-connect", "protocolMapper": provider,
