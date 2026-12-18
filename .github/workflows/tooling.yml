@@ -78,7 +78,7 @@ jobs:
   publish:
     needs: package
     if: github.repository == 'hyperme-sh/controlplane-keycloak' && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
     concurrency:
       group: publish-keycloak
@@ -98,8 +98,8 @@ jobs:
       - name: Load the qualified image and isolate registry credentials
         run: |
           docker load -i "$RUNNER_TEMP/keycloak.tar"
-          echo "DOCKER_CONFIG=$(mktemp -d)" >> "$GITHUB_ENV"
-          echo "AZURE_CONFIG_DIR=$(mktemp -d)" >> "$GITHUB_ENV"
+          echo "DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/keycloak-auth.XXXXXXXX")" >> "$GITHUB_ENV"
+          echo "AZURE_CONFIG_DIR=$(mktemp -d "$RUNNER_TEMP/keycloak-auth.XXXXXXXX")" >> "$GITHUB_ENV"
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -109,3 +109,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/publish-image.sh
+      - name: Remove scoped credentials
+        if: always()
+        run: |
+          for directory in "${DOCKER_CONFIG:-}" "${AZURE_CONFIG_DIR:-}"; do
+            case "$directory" in "$RUNNER_TEMP"/keycloak-auth.????????) rm -rf -- "$directory";; esac
+          done
