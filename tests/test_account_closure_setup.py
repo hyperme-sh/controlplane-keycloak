@@ -132,3 +132,17 @@ def test_private_transport_refuses_redirects_proxies_malformed_and_oversize_bodi
         finally:
             server.shutdown()
             running.join(timeout=5)
+
+
+def test_reset_plan_and_secret_isolation(monkeypatch, capsys):
+    assert setup.main(["--password-reset-only"]) == 0
+    assert json.loads(capsys.readouterr().out)["clients"] == ["operator-password-reset"]
+    with pytest.raises(SystemExit):
+        setup.main(["--password-reset-only", "--service-user-id", str(uuid.uuid4())])
+    monkeypatch.setenv("KEYCLOAK_INTERNAL_URL", "https://issuer.example.invalid")
+    monkeypatch.setenv("KC_BOOTSTRAP_ADMIN_USERNAME", "provisioner")
+    monkeypatch.setenv("KC_BOOTSTRAP_ADMIN_PASSWORD", "bootstrap" * 5)
+    monkeypatch.setenv("PASSWORD_RESET_KEYCLOAK_CLIENT_SECRET", "x" * 64)
+    monkeypatch.setenv("PASSWORD_RESET_OPERATIONS_TOKEN", "x" * 64)
+    with pytest.raises(setup.ClosureSetupError, match="distinct"):
+        setup.main(["--apply", "--password-reset-only"])

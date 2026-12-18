@@ -79,6 +79,16 @@ Spanopticon account closure. They use distinct secrets and narrow
 `spanopticon-account-closure`. The realm role `account:close` is not granted
 by default.
 
+The reader and worker use only `basic` and `kc-admin-api`. For User Service,
+run `python3 keycloak/account_closure.py --password-reset-only` to preview
+and add `--apply` to provision the disabled `operator-password-reset` client.
+Use the same administrator settings with a distinct
+`PASSWORD_RESET_KEYCLOAK_CLIENT_SECRET` and `PASSWORD_RESET_KEYCLOAK_REALM`
+(default `controlplane`). Its default scopes are `basic`, `roles` and
+`kc-admin-api`. Both role mappings are limited to `manage-users` and
+`view-users` (including its query children). Existing clients with different
+shared scopes require separate reconciliation while disabled.
+
 Administrative helpers prefer `KEYCLOAK_INTERNAL_URL`, then `KEYCLOAK_URL`,
 then `http://127.0.0.1:8081`. Whitespace and a trailing slash are stripped.
 `account_closure.py` is the exception: it requires `KEYCLOAK_INTERNAL_URL`
