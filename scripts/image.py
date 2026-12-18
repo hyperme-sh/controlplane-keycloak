@@ -1,6 +1,7 @@
 """Read the provider's upstream pin and allocate image patches independently."""
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 from xml.etree import ElementTree
@@ -29,5 +30,31 @@ def next_tag(tags):
     return f"v{major}.{minor}.{patch + 1}"
 
 
+def acr_tags():
+    result = subprocess.run(
+        ["az", "acr", "repository", "show-tags", "-n", "acrfybercg47",
+         "--repository", "controlplane-keycloak", "--only-show-errors", "-o", "json"],
+        text=True, capture_output=True, timeout=90,
+    )
+    if result.returncode == 0:
+        return json.loads(result.stdout)
+    # ACR creates the repository on first push. Accept only the specific
+    # Azure CLI diagnostic and never treat partial output as an empty list.
+    missing = (
+        r'ERROR: (?:[0-9T:.Z+ -]+ )?Error: repository "controlplane-keycloak" is not found\.'
+        r'(?: Correlation ID: [0-9a-fA-F-]+\.)?'
+    )
+    if not result.stdout.strip() and re.fullmatch(missing, result.stderr.strip()):
+        return []
+    raise RuntimeError("ACR inventory failed: " + result.stderr.strip())
+
+
 if __name__ == "__main__":
-    print(next_tag(json.load(sys.stdin)) if sys.argv[1:] == ["next"] else upstream())
+    if sys.argv[1:] == ["next-acr"]:
+        print(next_tag(acr_tags()))
+    elif sys.argv[1:] == ["next"]:
+        print(next_tag(json.load(sys.stdin)))
+    elif len(sys.argv) == 1:
+        print(upstream())
+    else:
+        raise SystemExit("Usage: image.py [next|next-acr]")

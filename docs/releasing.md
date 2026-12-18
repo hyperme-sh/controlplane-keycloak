@@ -20,7 +20,10 @@ TEST follows latest. Production promotion is separate.
 The main-only publisher uses the `keycloak-azure-release` GitHub environment.
 Infra federates its OIDC subject to the Keycloak release identity and syncs
 `AZURE_CLIENT_ID` and `AZURE_TENANT_ID` as environment variables. The identity
-needs read, push and tag protection access on the existing ACR repository.
+needs read, push and tag protection access on the Keycloak repository.
+If ACR reports that this specific repository does not exist, the first push
+creates it using the next patch above the upstream floor. Other inventory
+errors stop publication.
 No required reviewers are needed.
 
 GitHub Packages uses the job token. Before pushing to either registry, the
