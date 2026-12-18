@@ -137,13 +137,12 @@ def test_native_disabled_credentials_exact_human_ai_grants_and_runtime_permissio
     admin, transport, base, realm = provider
     reader, worker = uuid.uuid4().hex + uuid.uuid4().hex, uuid.uuid4().hex + uuid.uuid4().hex
     setup.configure(admin, reader, worker)
+    reset = uuid.uuid4().hex + uuid.uuid4().hex
+    secrets = {setup.READER: reader, setup.WORKER: worker, setup.RESET: reset}
+    setup.configure_reset(admin, reset)
     clients = {name: setup.client(admin, name) for name in setup.PURPOSES}
     original_ids = {name: client["id"] for name, client in clients.items()}
-    classification_spec = importlib.util.spec_from_file_location("account_types", ROOT / "keycloak/account_types.py")
-    classification = importlib.util.module_from_spec(classification_spec)
-    classification_spec.loader.exec_module(classification)
-    for native in clients.values():
-        classification.ensure_mapper(admin, native["id"], classification.SERVICE_MAPPER)
+    setup.configure_reset(admin, reset)
     setup.configure(admin, reader, worker)
     assert {name: setup.client(admin, name)["id"] for name in setup.PURPOSES} == original_ids
     subjects = {}
@@ -154,7 +153,7 @@ def test_native_disabled_credentials_exact_human_ai_grants_and_runtime_permissio
         assert user["attributes"][setup.PROTECTED_ATTRIBUTE] == ["true"]
         response = transport.post(f"/realms/{realm}/protocol/openid-connect/token", data={
             "grant_type": "client_credentials", "client_id": name,
-            "client_secret": reader if name == setup.READER else worker})
+            "client_secret": secrets[name]})
         assert response.status_code in {400, 401}
 
     # Use the existing administrator-owned account-type contract. No user can
@@ -240,13 +239,19 @@ def test_native_disabled_credentials_exact_human_ai_grants_and_runtime_permissio
 
     root = f"/admin/realms/{realm}"
     target = humans[1][0]
-    admin_scope, = (scope["id"] for scope in admin.get("/client-scopes") if scope["name"] == "kc-admin-api")
-    for name, native in clients.items():
-        # The built-in scope adds the Admin API audience without granting roles.
-        admin.put(f"/clients/{native['id']}/default-client-scopes/{admin_scope}", {})
+    for name in (setup.READER, setup.RESET, setup.WORKER):
+        native = clients[name]
+        scopes = admin.get("/clients/" + native["id"] + "/default-client-scopes")
+        expected_scopes = {"basic", "kc-admin-api"}
+        if name == setup.RESET:
+            expected_scopes.add("roles")
+        assert {scope["name"] for scope in scopes} == expected_scopes
+        assert admin.get("/clients/" + native["id"] + "/optional-client-scopes") == []
         admin.put("/clients/" + native["id"], {"enabled": True})
-        value, claims = verified_token(transport, base, realm, name, subject=subjects[name], secret=reader if name == setup.READER else worker)
+        value, claims = verified_token(transport, base, realm, name, subject=subjects[name], secret=secrets[name])
         expected = {"view-users", "query-users", "query-groups"} if name == setup.READER else {"manage-users"}
+        if name == setup.RESET:
+            expected |= {"view-users", "query-users", "query-groups"}
         assert set(claims["resource_access"]["realm-management"]["roles"]) == expected
         assert setup.ROLE not in claims.get("realm_access", {}).get("roles", [])
         assert claims["account_type"] == "service"
@@ -255,6 +260,9 @@ def test_native_disabled_credentials_exact_human_ai_grants_and_runtime_permissio
         assert reply.status_code == 200 and reply.json()["attributes"][setup.PROTECTED_ATTRIBUTE] == ["true"]
         assert transport.get(root + "/users/" + target, headers=headers).status_code == 200
         assert transport.put(root + "/clients/" + native["id"], headers=headers, json={"enabled": False}).status_code == 403
+        if name == setup.RESET:
+            assert transport.post(root + "/users/" + target + "/logout", headers=headers).status_code == 204
+            continue
         changed = transport.put(root + "/users/" + target, headers=headers, json={"enabled": False})
         assert changed.status_code == (403 if name == setup.READER else 204)
         logout = transport.post(root + "/users/" + target + "/logout", headers=headers)

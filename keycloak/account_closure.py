@@ -1,4 +1,4 @@
-"""Provision disabled, separate account-closure credentials and explicit operators.
+"""Provision disabled, separate account-closure or password-reset credentials and explicit operators.
 
 No deployment, activation, automatic operator assignment or credential rotation.
 The reader and worker use distinct credentials and narrowly scoped native roles.
@@ -22,7 +22,8 @@ OPERATOR_AUDIENCE = "spanopticon-account-closure"
 OPERATOR_SCOPE = "account-closure-operator"
 READER = "account-closure-reader"
 WORKER = "account-closure-worker"
-PURPOSES = {READER: "view-users", WORKER: "manage-users"}
+RESET = "operator-password-reset"
+PURPOSES = {READER: ("view-users",), WORKER: ("manage-users",), RESET: ("manage-users", "view-users")}
 PROTECTED_ATTRIBUTE = "account_closure_protected"
 PROTECTED_PROFILE = {
     "name": PROTECTED_ATTRIBUTE, "displayName": "Protected internal account",
@@ -61,13 +62,13 @@ def client(admin, name):
 def client_spec(name):
     if name not in PURPOSES:
         raise ClosureSetupError("Unknown closure credential purpose")
-    return {
+    spec = {
         "clientId": name, "name": name, "protocol": "openid-connect",
         "enabled": False, "publicClient": False, "clientAuthenticatorType": "client-secret",
         "serviceAccountsEnabled": True, "standardFlowEnabled": False,
         "implicitFlowEnabled": False, "directAccessGrantsEnabled": False,
         "fullScopeAllowed": False, "authorizationServicesEnabled": False,
-        "redirectUris": [], "webOrigins": [], "defaultClientScopes": ["basic"],
+        "redirectUris": [], "webOrigins": [], "defaultClientScopes": ["basic", "kc-admin-api"],
         "optionalClientScopes": [],
         "attributes": {"oauth2.device.authorization.grant.enabled": "false",
                        "oidc.ciba.grant.enabled": "false", "standard.token.exchange.enabled": "false",
@@ -95,16 +96,46 @@ def client_spec(name):
                         "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "false", "userinfo.token.claim": "false"}},
         ],
     }
+    if name == RESET:
+        # The built-in roles scope supplies role and audience mappers.
+        spec["defaultClientScopes"] = ["basic", "roles", "kc-admin-api"]
+        spec["protocolMappers"] = [m for m in spec["protocolMappers"] if m["name"] == "account_type"]
+    return spec
 
 
-def validate_secrets(reader, worker, other_secrets=()):
-    for secret in (reader, worker):
+def validate_credentials(secrets, other_secrets):
+    for secret in secrets:
         if not isinstance(secret, str) or not 32 <= len(secret) <= 512 or not secret.isascii() or any(
             not 33 <= ord(character) <= 126 for character in secret
         ):
             raise ClosureSetupError("Distinct strong closure client credentials required")
-    if reader == worker or any(secret and secret in {reader, worker} for secret in other_secrets):
+    if len(set(secrets)) != len(secrets) or any(secret in secrets for secret in other_secrets):
         raise ClosureSetupError("Closure credentials must be distinct from each other and service tokens")
+
+
+def validate_secrets(reader, worker, other_secrets=()):
+    validate_credentials((reader, worker), other_secrets)
+
+
+def reject_stored_reuse(admin, names, secrets):
+    for name in names:
+        existing = client(admin, name)
+        if existing is None:
+            continue
+        stored = admin.get("/clients/" + quote(existing["id"], safe="") + "/client-secret")
+        value = stored.get("value") if isinstance(stored, dict) else None
+        if not isinstance(value, str) or not value or not value.strip("*") or value in secrets:
+            raise ClosureSetupError("Distinct stored service credentials required")
+
+
+def configure_reset(admin, secret, *, other_secrets=()):
+    validate_credentials((secret,), other_secrets)
+    reject_stored_reuse(admin, (READER, WORKER), (secret,))
+    management = client(admin, "realm-management")
+    if management is None:
+        raise ClosureSetupError("Native realm management client unavailable")
+    ensure_protected_profile(admin)
+    return ensure_credential(admin, RESET, secret, management["id"])
 
 
 def ensure_protected_profile(admin):
@@ -227,6 +258,66 @@ def mapper_matches(actual, wanted):
     return all(actual.get(key) == value for key, value in wanted.items() if key != "consentRequired")
 
 
+def management_role(admin, manager, role_name):
+    role = admin.get("/clients/" + manager + "/roles/" + role_name)
+    if not isinstance(role, dict) or role.get("name") != role_name or not role.get("id") or role.get("clientRole") is not True or role.get("containerId") != manager:
+        raise ClosureSetupError("Native management role unavailable")
+    # Keycloak view-users is a read-only composite containing exactly
+    # query-users and query-groups; manage-users is not a composite.
+    expected_children = {"query-users", "query-groups"} if role_name == "view-users" else set()
+    children = rows(admin.get("/roles-by-id/" + quote(role["id"], safe="") + "/composites"))
+    if role.get("composite") is not bool(expected_children) or {item.get("name") for item in children} != expected_children or any(
+        item.get("clientRole") is not True or item.get("containerId") != manager or item.get("composite") is not False
+        for item in children
+    ):
+        raise ClosureSetupError("Native management role composition differs")
+    return role, children
+
+
+# Keycloak built-ins. Shared scopes contribute mappers and grants independently
+# of the client's own scope mappings, even with fullScopeAllowed disabled.
+SHARED_MAPPERS = {
+    "basic": {
+        "sub": ("oidc-sub-mapper", {}),
+        "auth_time": ("oidc-usersessionmodel-note-mapper", {"claim.name": "auth_time"}),
+    },
+    "kc-admin-api": {"admin-api-audience": ("oidc-admin-api-audience-mapper", {})},
+    "roles": {
+        "audience resolve": ("oidc-audience-resolve-mapper", {}),
+        "realm roles": ("oidc-usermodel-realm-role-mapper", {
+            "claim.name": "realm_access.roles", "multivalued": "true"}),
+        "client roles": ("oidc-usermodel-client-role-mapper", {
+            "claim.name": "resource_access.${client_id}.roles", "multivalued": "true"}),
+    },
+}
+
+
+def validate_shared_scope(admin, scope):
+    if not scope.get("id"):
+        raise ClosureSetupError("Native shared scope unavailable")
+    path = "/client-scopes/" + quote(scope["id"], safe="")
+    details = admin.get(path)
+    if (not isinstance(details, dict) or details.get("id") != scope["id"]
+            or details.get("name") != scope["name"] or details.get("protocol") != "openid-connect"):
+        raise ClosureSetupError("Native shared scope identity differs")
+    grants = admin.get(path + "/scope-mappings")
+    if (not isinstance(grants, dict) or rows(grants.get("realmMappings", []))
+            or grants.get("clientMappings", {}) != {}):
+        raise ClosureSetupError("Unexpected shared scope grants")
+    policy = SHARED_MAPPERS[scope["name"]]
+    mappers = rows(admin.get(path + "/protocol-mappers/models"))
+    if len(mappers) != len(policy) or {m.get("name") for m in mappers} != set(policy):
+        raise ClosureSetupError("Unexpected shared scope mappers")
+    for mapper in mappers:
+        provider, required = policy[mapper["name"]]
+        config = mapper.get("config")
+        if (mapper.get("protocol") != "openid-connect" or mapper.get("protocolMapper") != provider
+                or not isinstance(config, dict) or config.get("access.token.claim") != "true"
+                or any(config.get(key) != value for key, value in required.items())
+                or any(value for key, value in config.items() if key.startswith("usermodel."))):
+            raise ClosureSetupError("Unexpected shared scope mapper configuration")
+
+
 def ensure_credential(admin, name, secret, manager):
     wanted = client_spec(name)
     current = client(admin, name)
@@ -258,21 +349,29 @@ def ensure_credential(admin, name, secret, manager):
         # Client creation inherits realm scopes even when their names are in
         # ClientRepresentation. Narrow only this newly created disabled client.
         catalog = rows(admin.get("/client-scopes"))
-        basic = [item for item in catalog if item.get("name") == "basic"]
-        if len(basic) != 1 or not basic[0].get("id"):
-            raise ClosureSetupError("Native basic client scope unavailable")
-        for bucket, expected_names in (("default-client-scopes", {"basic"}), ("optional-client-scopes", set())):
+        required = {}
+        for scope in wanted["defaultClientScopes"]:
+            matches = [item for item in catalog if item.get("name") == scope]
+            if len(matches) != 1 or not matches[0].get("id"):
+                raise ClosureSetupError("Native required client scope unavailable")
+            required[scope] = matches[0]["id"]
+        for bucket in ("optional-client-scopes", "default-client-scopes"):
             linked = rows(admin.get(path + "/" + bucket))
             for item in linked:
-                if item.get("name") not in expected_names:
+                if bucket == "optional-client-scopes" or item.get("name") not in required:
                     if not item.get("id"):
                         raise ClosureSetupError("Native scope linkage unavailable")
                     admin.delete(path + "/" + bucket + "/" + quote(item["id"], safe=""))
-            if bucket == "default-client-scopes" and not any(item.get("name") == "basic" for item in linked):
-                admin.put(path + "/" + bucket + "/" + quote(basic[0]["id"], safe=""), {})
-    for bucket, expected in (("default-client-scopes", {"basic"}), ("optional-client-scopes", set())):
-        if {item.get("name") for item in rows(admin.get(path + "/" + bucket))} != expected:
+            if bucket == "default-client-scopes":
+                linked_defaults = {item.get("name") for item in linked}
+        for scope in required.keys() - linked_defaults:
+            admin.put(path + "/default-client-scopes/" + quote(required[scope], safe=""), {})
+    for bucket, expected in (("default-client-scopes", wanted["defaultClientScopes"]), ("optional-client-scopes", [])):
+        linked = rows(admin.get(path + "/" + bucket))
+        if len(linked) != len(expected) or {item.get("name") for item in linked} != set(expected):
             raise ClosureSetupError("Closure credential has unexpected shared scopes")
+        for item in linked:
+            validate_shared_scope(admin, item)
     if created:
         initial_mappers = rows(admin.get(path + "/protocol-mappers/models"))
         for wanted_mapper in wanted["protocolMappers"]:
@@ -297,33 +396,30 @@ def ensure_credential(admin, name, secret, manager):
     protected = admin.get("/users/" + subject)
     if not isinstance(protected, dict) or protected.get("id") != subject or (protected.get("attributes") or {}).get(PROTECTED_ATTRIBUTE) != ["true"]:
         raise ClosureSetupError("Native protected account metadata unverified")
-    role = admin.get("/clients/" + manager + "/roles/" + PURPOSES[name])
-    if not isinstance(role, dict) or role.get("name") != PURPOSES[name] or not role.get("id") or role.get("clientRole") is not True or role.get("containerId") != manager:
-        raise ClosureSetupError("Native management role unavailable")
-    # Keycloak 26.5 view-users is a read-only composite containing exactly
-    # query-users and query-groups; manage-users is not a composite.
-    expected_children = {"query-users", "query-groups"} if name == READER else set()
-    children = rows(admin.get("/roles-by-id/" + quote(role["id"], safe="") + "/composites"))
-    if role.get("composite") is not bool(expected_children) or {item.get("name") for item in children} != expected_children or any(
-        item.get("clientRole") is not True or item.get("containerId") != manager or item.get("composite") is not False
-        for item in children
-    ):
-        raise ClosureSetupError("Native management role composition differs")
+    roles = []
+    expected_roles = []
+    for role_name in PURPOSES[name]:
+        role, children = management_role(admin, manager, role_name)
+        roles.append(role)
+        expected_roles.extend([role, *children])
+    role_ids = {role["id"] for role in roles}
+    if len(role_ids) != len(roles):
+        raise ClosureSetupError("Ambiguous management roles")
     role_path = "/users/" + subject + "/role-mappings/clients/" + manager
     assigned = rows(admin.get(role_path))
-    if assigned and {item.get("id") for item in assigned} != {role["id"]}:
+    if assigned and {item.get("id") for item in assigned} != role_ids:
         raise ClosureSetupError("Closure credential has unexpected management grants")
     scope_path = path + "/scope-mappings/clients/" + manager
     scoped = rows(admin.get(scope_path))
-    if scoped and {item.get("id") for item in scoped} != {role["id"]}:
+    if scoped and {item.get("id") for item in scoped} != role_ids:
         raise ClosureSetupError("Closure credential has unexpected role scopes")
     if not assigned:
-        admin.post(role_path, [role])
+        admin.post(role_path, roles)
     if not scoped:
-        admin.post(scope_path, [role])
-    if {item.get("id") for item in rows(admin.get(role_path))} != {role["id"]} or {
+        admin.post(scope_path, roles)
+    if {item.get("id") for item in rows(admin.get(role_path))} != role_ids or {
         item.get("id") for item in rows(admin.get(scope_path))
-    } != {role["id"]}:
+    } != role_ids:
         raise ClosureSetupError("Closure credential grants unverified")
     # Direct realm-management mappings are insufficient: a realm composite can
     # smuggle management authority into both the scope and the service account.
@@ -336,13 +432,12 @@ def ensure_credential(admin, name, secret, manager):
     mapping = clients["realm-management"]
     if (not isinstance(mapping, dict) or mapping.get("id") != manager
             or mapping.get("client") != "realm-management"
-            or {item.get("id") for item in rows(mapping.get("mappings"))} != {role["id"]}):
+            or {item.get("id") for item in rows(mapping.get("mappings"))} != role_ids):
         raise ClosureSetupError("Closure credential scope inventory differs")
     # The composite endpoint includes authority inherited through realm roles
     # and groups. Reader authority must remain exactly view-users and its two
     # read-only children; worker authority must remain exactly manage-users.
     effective = rows(admin.get(role_path + "/composite"))
-    expected_roles = [role, *children]
     keys = ("id", "name", "clientRole", "containerId", "composite")
     if len(effective) != len(expected_roles) or any(
         not any(all(actual.get(key) == expected.get(key) for key in keys)
@@ -425,6 +520,7 @@ def configure(admin, reader_secret, worker_secret, *, human_ids=(), service_ids=
         raise ClosureSetupError("Unambiguous explicit operator assignments required")
     for subject in (*human_ids, *service_ids):
         identifier(subject)
+    reject_stored_reuse(admin, (RESET,), (reader_secret, worker_secret))
     ensure_protected_profile(admin)
     targets = operators(admin, human_ids, service_ids)
     role = ensure_role(admin)
@@ -517,14 +613,22 @@ class NativeAdmin:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--password-reset-only", action="store_true")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--human-user-id", action="append", default=[])
     parser.add_argument("--service-user-id", action="append", default=[])
     args = parser.parse_args(argv)
+    if args.password_reset_only:
+        print("operator-password-reset grants realm-wide user administration. "
+              "Restrict its secret to the private password-reset authority.", file=sys.stderr)
+        if args.apply and os.environ.get("PASSWORD_RESET_AUTHORITY_URL"):
+            raise ClosureSetupError("Public password-reset callers cannot provision user administrators")
+    if args.password_reset_only and (args.human_user_id or args.service_user_id):
+        parser.error("Password reset cannot assign closure operators")
     for subject in (*args.human_user_id, *args.service_user_id):
         identifier(subject)
     if not args.apply:
-        print(json.dumps({"clients": list(PURPOSES), "enabled": False,
+        print(json.dumps({"clients": [RESET] if args.password_reset_only else [READER, WORKER], "enabled": False,
                           "human_user_ids": args.human_user_id, "service_user_ids": args.service_user_id}))
         return 0
     base = os.environ.get("KEYCLOAK_INTERNAL_URL", "")
@@ -542,7 +646,16 @@ def main(argv=None):
     other_secrets = [os.environ.get(name, "") for name in (
         "ACCOUNT_CLOSURE_GUARD_TOKEN", "ACCOUNT_CLOSURE_OPERATIONS_TOKEN",
         "KEYCLOAK_CLIENT_SECRET", "AUTH_CONNECT_INTROSPECTION_CLIENT_SECRET",
-        "KC_BOOTSTRAP_ADMIN_PASSWORD")]
+        "PASSWORD_RESET_OPERATIONS_TOKEN", "KC_BOOTSTRAP_ADMIN_PASSWORD")]
+    reset_secret = os.environ.get("PASSWORD_RESET_KEYCLOAK_CLIENT_SECRET", "")
+    if args.password_reset_only:
+        other_secrets.extend([reader_secret, worker_secret])
+        validate_credentials((reset_secret,), other_secrets)
+        admin = NativeAdmin.login(base, os.environ.get("PASSWORD_RESET_KEYCLOAK_REALM", "controlplane"), username, password)
+        configure_reset(admin, reset_secret, other_secrets=other_secrets)
+        print("Password reset credential provisioned disabled")
+        return 0
+    other_secrets.append(reset_secret)
     validate_secrets(reader_secret, worker_secret, other_secrets)
     if len(args.human_user_id) + len(args.service_user_id) > 1000 or set(args.human_user_id) & set(args.service_user_id):
         raise ClosureSetupError("Unambiguous explicit operator assignments required")

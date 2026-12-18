@@ -19,7 +19,7 @@ class ReadOnlyAdmin:
         raise AssertionError(f"Policy validation attempted a write: {name}")
 
 
-@pytest.mark.parametrize("name", [setup.READER, setup.WORKER])
+@pytest.mark.parametrize("name", list(setup.PURPOSES))
 def test_credentials_are_disabled_and_separate_from_interactive_authority(name):
     spec = setup.client_spec(name)
     assert spec["enabled"] is False
@@ -28,12 +28,17 @@ def test_credentials_are_disabled_and_separate_from_interactive_authority(name):
                  "directAccessGrantsEnabled", "fullScopeAllowed", "authorizationServicesEnabled"):
         assert spec[flag] is False
     assert spec["redirectUris"] == spec["webOrigins"] == spec["optionalClientScopes"] == []
-    assert spec["defaultClientScopes"] == ["basic"]
+    if name == setup.RESET:
+        assert spec["defaultClientScopes"] == ["basic", "roles", "kc-admin-api"]
+        assert setup.PURPOSES[name] == ("manage-users", "view-users")
+        assert [mapper["name"] for mapper in spec["protocolMappers"]] == ["account_type"]
+        return
+    assert spec["defaultClientScopes"] == ["basic", "kc-admin-api"]
     assert all(value == "false" for value in spec["attributes"].values())
     audience = next(m for m in spec["protocolMappers"] if m["name"] == "closure-management-audience")
     assert audience["config"]["included.client.audience"] == "realm-management"
     assert setup.OPERATOR_AUDIENCE == "spanopticon-account-closure"
-    assert setup.PURPOSES == {setup.READER: "view-users", setup.WORKER: "manage-users"}
+    assert setup.PURPOSES[name] == (("view-users",) if name == setup.READER else ("manage-users",))
 
 
 @pytest.fixture
@@ -98,16 +103,17 @@ def test_incomplete_native_inventory_is_not_treated_as_empty(value):
         setup.rows(value)
 
 
-@pytest.fixture(params=[setup.READER, setup.WORKER])
+@pytest.fixture(params=list(setup.PURPOSES))
 def credential_inventory(request):
     name = request.param
     subject = str(uuid.uuid4())
     spec = setup.client_spec(name)
-    role = {"id": "purpose-role", "name": setup.PURPOSES[name], "clientRole": True,
-            "containerId": "manager", "composite": name == setup.READER}
+    roles = [{"id": item, "name": item, "clientRole": True,
+              "containerId": "manager", "composite": item == "view-users"}
+             for item in setup.PURPOSES[name]]
     children = [{"id": item, "name": item, "clientRole": True,
                  "containerId": "manager", "composite": False}
-                for item in ("query-users", "query-groups")] if name == setup.READER else []
+                for item in ("query-users", "query-groups")] if "view-users" in setup.PURPOSES[name] else []
     user = {"id": subject, "attributes": {setup.PROTECTED_ATTRIBUTE: ["true"]}}
     base = "/clients/credential"
     grants = "/users/" + subject + "/role-mappings/clients/manager"
@@ -115,19 +121,28 @@ def credential_inventory(request):
         "/clients?clientId=" + name: [{"id": "credential", "clientId": name}],
         base: spec,
         base + "/client-secret": {"value": "x" * 64},
-        base + "/default-client-scopes": [{"id": "basic", "name": "basic"}],
+        base + "/default-client-scopes": [{"id": item, "name": item} for item in spec["defaultClientScopes"]],
         base + "/optional-client-scopes": [],
         base + "/protocol-mappers/models": spec["protocolMappers"],
         base + "/service-account-user": user,
         "/users/" + subject: user,
-        "/clients/manager/roles/" + setup.PURPOSES[name]: role,
-        "/roles-by-id/purpose-role/composites": children,
-        grants: [role],
-        grants + "/composite": [role, *children],
-        base + "/scope-mappings/clients/manager": [role],
+        **{"/clients/manager/roles/" + role["name"]: role for role in roles},
+        "/roles-by-id/view-users/composites": children,
+        "/roles-by-id/manage-users/composites": [],
+        grants: roles,
+        grants + "/composite": [*roles, *children],
+        base + "/scope-mappings/clients/manager": roles,
         base + "/scope-mappings": {"clientMappings": {
-            "realm-management": {"id": "manager", "client": "realm-management", "mappings": [role]}}},
+            "realm-management": {"id": "manager", "client": "realm-management", "mappings": roles}}},
     }
+    for scope in spec["defaultClientScopes"]:
+        path = "/client-scopes/" + scope
+        replies[path] = {"id": scope, "name": scope, "protocol": "openid-connect"}
+        replies[path + "/scope-mappings"] = {}
+        replies[path + "/protocol-mappers/models"] = [
+            {"name": label, "protocol": "openid-connect", "protocolMapper": provider,
+             "config": {"access.token.claim": "true", **config}}
+            for label, (provider, config) in setup.SHARED_MAPPERS[scope].items()]
     return name, subject, grants, replies
 
 
@@ -158,3 +173,46 @@ def test_existing_credentials_reject_hidden_authority(credential_inventory, faul
         replies[grants + "/composite"] = []
     with pytest.raises(setup.ClosureSetupError):
         setup.ensure_credential(ReadOnlyAdmin(replies), name, "x" * 64, "manager")
+
+@pytest.mark.parametrize("fault", ["missing-admin", "extra-default", "optional", "extra-grant"])
+def test_existing_credentials_reject_scope_and_role_drift(credential_inventory, fault):
+    name, _, grants, replies = credential_inventory
+    defaults = replies["/clients/credential/default-client-scopes"]
+    if fault == "missing-admin":
+        defaults.pop()
+    elif fault == "extra-default":
+        defaults.append({"name": "email"})
+    elif fault == "optional":
+        replies["/clients/credential/optional-client-scopes"].append({"name": "email"})
+    else:
+        replies[grants] = [*replies[grants], {"id": "realm-admin"}]
+    with pytest.raises(setup.ClosureSetupError):
+        setup.ensure_credential(ReadOnlyAdmin(replies), name, "x" * 64, "manager")
+
+@pytest.mark.parametrize("fault", ["grant", "extra-mapper", "changed-mapper"])
+def test_shared_scope_authority_is_checked(credential_inventory, fault):
+    name, _, _, replies = credential_inventory
+    scope = "roles" if name == setup.RESET else "kc-admin-api"
+    path = "/client-scopes/" + scope
+    mappers = replies[path + "/protocol-mappers/models"]
+    if fault == "grant":
+        replies[path + "/scope-mappings"] = {"clientMappings": {"realm-management": {}}}
+    elif fault == "extra-mapper":
+        mappers.append({"name": "grant", "protocolMapper": "oidc-hardcoded-role-mapper"})
+    else:
+        mappers[0]["config"]["access.token.claim"] = "false"
+    with pytest.raises(setup.ClosureSetupError, match="shared scope"):
+        setup.ensure_credential(ReadOnlyAdmin(replies), name, "x" * 64, "manager")
+
+
+@pytest.mark.parametrize("existing", list(setup.PURPOSES))
+def test_independent_provisioning_rejects_stored_secret_reuse(existing):
+    replies = {"/clients?clientId=" + name: [] for name in setup.PURPOSES}
+    replies["/clients?clientId=" + existing] = [{"clientId": existing, "id": "existing"}]
+    replies["/clients/existing/client-secret"] = {"value": "x" * 64}
+    admin = ReadOnlyAdmin(replies)
+    with pytest.raises(setup.ClosureSetupError, match="stored"):
+        if existing == setup.RESET:
+            setup.configure(admin, "r" * 64, "x" * 64)
+        else:
+            setup.configure_reset(admin, "x" * 64)
