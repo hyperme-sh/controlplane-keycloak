@@ -371,9 +371,9 @@ publisher is retired. The historical
 [v0.24.1 release](https://github.com/hyperme-sh/controlplane-keycloak/releases/tag/v0.24.1)
 and existing tags remain unchanged.
 
-This tooling has no standalone runtime image or TEST channel. Consuming services
-publish their own GHCR images and follow moving TEST channels. Distribution
-policy is documented in [docs/releasing.md](docs/releasing.md).
+The image publisher distributes Keycloak to ACR and GHCR on main pushes.
+TEST follows the published channel. See [docs/releasing.md](docs/releasing.md)
+for version selection and first publication.
 
 ## License
 

@@ -13,10 +13,7 @@ head_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha
 if [[ "$head_sha" != "$GITHUB_SHA" ]]; then echo "Superseded main build"; exit 0; fi
 printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 az acr login --name "$registry" --only-show-errors
-# The existing ACR repository includes the legacy ACA tags. Never assume an
-# empty inventory on a registry error or replace a previously allocated tag.
-tag=$(az acr repository show-tags -n "$registry" --repository controlplane-keycloak -o json |
-  python3 scripts/image.py next)
+tag=$(python3 scripts/image.py next "$registry")
 bash scripts/check-ghcr-tag.sh "${ghcr#ghcr.io/}" "$tag"
 docker tag "keycloak-build:$GITHUB_SHA" "$acr:$tag"
 docker push "$acr:$tag"
