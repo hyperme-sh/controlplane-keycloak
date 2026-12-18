@@ -117,8 +117,20 @@ def validate_secrets(reader, worker, other_secrets=()):
     validate_credentials((reader, worker), other_secrets)
 
 
+def reject_stored_reuse(admin, names, secrets):
+    for name in names:
+        existing = client(admin, name)
+        if existing is None:
+            continue
+        stored = admin.get("/clients/" + quote(existing["id"], safe="") + "/client-secret")
+        value = stored.get("value") if isinstance(stored, dict) else None
+        if not isinstance(value, str) or not value or not value.strip("*") or value in secrets:
+            raise ClosureSetupError("Distinct stored service credentials required")
+
+
 def configure_reset(admin, secret, *, other_secrets=()):
     validate_credentials((secret,), other_secrets)
+    reject_stored_reuse(admin, (READER, WORKER), (secret,))
     management = client(admin, "realm-management")
     if management is None:
         raise ClosureSetupError("Native realm management client unavailable")
@@ -262,6 +274,46 @@ def management_role(admin, manager, role_name):
     return role, children
 
 
+# Keycloak built-ins. Shared scopes contribute mappers and grants independently
+# of the client's own scope mappings, even with fullScopeAllowed disabled.
+SHARED_MAPPERS = {
+    "basic": {
+        "sub": ("oidc-sub-mapper", {}),
+        "auth_time": ("oidc-usersessionmodel-note-mapper", {"claim.name": "auth_time"}),
+    },
+    "kc-admin-api": {"admin-api-audience": ("oidc-admin-api-audience-mapper", {})},
+    "roles": {
+        "audience resolve": ("oidc-audience-resolve-mapper", {}),
+        "realm roles": ("oidc-usermodel-realm-role-mapper", {
+            "claim.name": "realm_access.roles", "multivalued": "true"}),
+        "client roles": ("oidc-usermodel-client-role-mapper", {
+            "claim.name": "resource_access.${client_id}.roles", "multivalued": "true"}),
+    },
+}
+
+
+def validate_shared_scope(admin, scope):
+    if not scope.get("id") or scope.get("protocol") != "openid-connect":
+        raise ClosureSetupError("Native shared scope unavailable")
+    path = "/client-scopes/" + quote(scope["id"], safe="")
+    grants = admin.get(path + "/scope-mappings")
+    if (not isinstance(grants, dict) or rows(grants.get("realmMappings", []))
+            or grants.get("clientMappings", {}) != {}):
+        raise ClosureSetupError("Unexpected shared scope grants")
+    policy = SHARED_MAPPERS[scope["name"]]
+    mappers = rows(admin.get(path + "/protocol-mappers/models"))
+    if len(mappers) != len(policy) or {m.get("name") for m in mappers} != set(policy):
+        raise ClosureSetupError("Unexpected shared scope mappers")
+    for mapper in mappers:
+        provider, required = policy[mapper["name"]]
+        config = mapper.get("config")
+        if (mapper.get("protocol") != "openid-connect" or mapper.get("protocolMapper") != provider
+                or not isinstance(config, dict) or config.get("access.token.claim") != "true"
+                or any(config.get(key) != value for key, value in required.items())
+                or any(value for key, value in config.items() if key.startswith("usermodel."))):
+            raise ClosureSetupError("Unexpected shared scope mapper configuration")
+
+
 def ensure_credential(admin, name, secret, manager):
     wanted = client_spec(name)
     current = client(admin, name)
@@ -306,12 +358,16 @@ def ensure_credential(admin, name, secret, manager):
                     if not item.get("id"):
                         raise ClosureSetupError("Native scope linkage unavailable")
                     admin.delete(path + "/" + bucket + "/" + quote(item["id"], safe=""))
-        for scope in required.keys() - {item.get("name") for item in linked}:
+            if bucket == "default-client-scopes":
+                linked_defaults = {item.get("name") for item in linked}
+        for scope in required.keys() - linked_defaults:
             admin.put(path + "/default-client-scopes/" + quote(required[scope], safe=""), {})
     for bucket, expected in (("default-client-scopes", wanted["defaultClientScopes"]), ("optional-client-scopes", [])):
         linked = rows(admin.get(path + "/" + bucket))
         if len(linked) != len(expected) or {item.get("name") for item in linked} != set(expected):
             raise ClosureSetupError("Closure credential has unexpected shared scopes")
+        for item in linked:
+            validate_shared_scope(admin, item)
     if created:
         initial_mappers = rows(admin.get(path + "/protocol-mappers/models"))
         for wanted_mapper in wanted["protocolMappers"]:
@@ -460,6 +516,7 @@ def configure(admin, reader_secret, worker_secret, *, human_ids=(), service_ids=
         raise ClosureSetupError("Unambiguous explicit operator assignments required")
     for subject in (*human_ids, *service_ids):
         identifier(subject)
+    reject_stored_reuse(admin, (RESET,), (reader_secret, worker_secret))
     ensure_protected_profile(admin)
     targets = operators(admin, human_ids, service_ids)
     role = ensure_role(admin)
