@@ -36,18 +36,18 @@ def test_first_acr_push_and_existing_inventory(monkeypatch):
                'is not found. Correlation ID: 80d92405-be12-44ff-825d-7dc875700d4c.')
     result = image.subprocess.CompletedProcess([], 1, "", missing)
     monkeypatch.setattr(image.subprocess, "run", lambda *args, **kwargs: result)
-    assert image.acr_tags("registry") == []
+    assert image.acr_tags() == []
     for message in (missing.replace("controlplane-keycloak", "other"), "access denied",
                     "timeout", "", missing + "\nERROR: unauthorized"):
         result.stderr = message
         with pytest.raises(RuntimeError):
-            image.acr_tags("registry")
+            image.acr_tags()
     result.stderr = missing
     result.stdout = '["v1.2.3"]'
     with pytest.raises(RuntimeError):
-        image.acr_tags("registry")
+        image.acr_tags()
     result.returncode = 0
-    assert image.acr_tags("registry") == ["v1.2.3"]
+    assert image.acr_tags() == ["v1.2.3"]
     result.stdout = ""
     with pytest.raises(ValueError):
-        image.acr_tags("registry")
+        image.acr_tags()

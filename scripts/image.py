@@ -30,9 +30,9 @@ def next_tag(tags):
     return f"v{major}.{minor}.{patch + 1}"
 
 
-def acr_tags(registry):
+def acr_tags():
     result = subprocess.run(
-        ["az", "acr", "repository", "show-tags", "-n", registry,
+        ["az", "acr", "repository", "show-tags", "-n", "acrfybercg47",
          "--repository", "controlplane-keycloak", "--only-show-errors", "-o", "json"],
         text=True, capture_output=True, timeout=90,
     )
@@ -50,11 +50,11 @@ def acr_tags(registry):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "next":
-        print(next_tag(acr_tags(sys.argv[2])))
+    if sys.argv[1:] == ["next-acr"]:
+        print(next_tag(acr_tags()))
     elif sys.argv[1:] == ["next"]:
         print(next_tag(json.load(sys.stdin)))
     elif len(sys.argv) == 1:
         print(upstream())
     else:
-        raise SystemExit("Usage: image.py [next [REGISTRY]]")
+        raise SystemExit("Usage: image.py [next|next-acr]")
