@@ -618,6 +618,11 @@ def main(argv=None):
     parser.add_argument("--human-user-id", action="append", default=[])
     parser.add_argument("--service-user-id", action="append", default=[])
     args = parser.parse_args(argv)
+    if args.password_reset_only:
+        print("operator-password-reset grants realm-wide user administration. "
+              "Restrict its secret to the private password-reset authority.", file=sys.stderr)
+        if args.apply and os.environ.get("PASSWORD_RESET_AUTHORITY_URL"):
+            raise ClosureSetupError("Public password-reset callers cannot provision user administrators")
     if args.password_reset_only and (args.human_user_id or args.service_user_id):
         parser.error("Password reset cannot assign closure operators")
     for subject in (*args.human_user_id, *args.service_user_id):

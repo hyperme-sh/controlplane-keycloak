@@ -89,6 +89,18 @@ Use the same administrator settings with a distinct
 `view-users` (including its query children). Existing clients with different
 shared scopes require separate reconciliation while disabled.
 
+**Treat the reset secret as a realm-wide user administrator credential.**
+Keycloak's `manage-users` also permits disabling and deleting users. The
+client name describes its consumer, not a restriction to password changes.
+Keep the secret in the privileged provisioning context and supply it at
+runtime only to User Service's separate private password-reset authority.
+Never inject it into the public API, a support console or a closure worker.
+The public API calls that authority with `PASSWORD_RESET_AUTHORITY_URL` and
+a distinct `PASSWORD_RESET_OPERATIONS_TOKEN`. It must never receive the
+Keycloak token. The provisioning command rejects the public caller's URL
+setting and leaves the client disabled. Rotate the secret and investigate
+realm-wide user changes if it is exposed.
+
 Administrative helpers prefer `KEYCLOAK_INTERNAL_URL`, then `KEYCLOAK_URL`,
 then `http://127.0.0.1:8081`. Whitespace and a trailing slash are stripped.
 `account_closure.py` is the exception: it requires `KEYCLOAK_INTERNAL_URL`
