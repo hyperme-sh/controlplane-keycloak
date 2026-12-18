@@ -17,9 +17,16 @@ tag, refuses to overwrite GHCR versions and checks manifest digests before
 advancing both `latest` tags. A partial publication can consume a patch.
 TEST follows latest. Production promotion is separate.
 
-The publisher needs main-branch Azure OIDC federation, AZURE_CLIENT_ID and
-AZURE_TENANT_ID repository variables, and access to read, push and protect tags
-in the existing ACR repository. GitHub Packages uses the job token.
+The main-only publisher uses the `keycloak-azure-release` GitHub environment.
+Infra federates its OIDC subject to the Keycloak release identity and syncs
+`AZURE_CLIENT_ID` and `AZURE_TENANT_ID` as environment variables. The identity
+needs read, push and tag protection access on the existing ACR repository.
+No required reviewers are needed.
+
+GitHub Packages uses the job token. Before pushing to either registry, the
+publisher checks the target GHCR manifest with an authenticated registry GET.
+Only a 404 with `NAME_UNKNOWN` (first package) or `MANIFEST_UNKNOWN` (new tag)
+permits publication. Existing tags, denied access and ambiguous errors stop it.
 No manual image workflow, Git release or package version change is involved.
 The tooling archive and provider JAR remain available to existing consumers.
 Consumer migration and retirement of the Infra publisher are tracked in

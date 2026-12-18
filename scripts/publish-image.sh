@@ -17,12 +17,7 @@ az acr login --name "$registry" --only-show-errors
 # empty inventory on a registry error or replace a previously allocated tag.
 tag=$(az acr repository show-tags -n "$registry" --repository controlplane-keycloak -o json |
   python3 scripts/image.py next)
-if docker manifest inspect "$ghcr:$tag" >/dev/null 2>"$DOCKER_CONFIG/lookup.err"; then
-  echo "Refusing to replace $ghcr:$tag" >&2
-  exit 1
-fi
-grep -Eq '^(no such manifest: |manifest unknown|name unknown)' "$DOCKER_CONFIG/lookup.err" ||
-  { cat "$DOCKER_CONFIG/lookup.err" >&2; exit 1; }
+bash scripts/check-ghcr-tag.sh "${ghcr#ghcr.io/}" "$tag"
 docker tag "keycloak-build:$GITHUB_SHA" "$acr:$tag"
 docker push "$acr:$tag"
 sha=$(digest "$acr:$tag")

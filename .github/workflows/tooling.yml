@@ -31,6 +31,13 @@ jobs:
         with:
           go-version: '1.26.x'
           cache: false
+      - name: Check publication environment and trigger
+        run: |
+          ruby -ryaml -e '
+            job = YAML.load_file(".github/workflows/tooling.yml").fetch("jobs").fetch("publish")
+            abort unless job.fetch("environment") == "keycloak-azure-release"
+            abort unless job.fetch("if").include?("refs/heads/main")
+          '
       - name: Test launcher and build canonical image
         run: bash scripts/build-image.sh
       - name: Retain main image for publication
@@ -77,6 +84,7 @@ jobs:
 
   publish:
     needs: package
+    environment: keycloak-azure-release
     if: github.repository == 'hyperme-sh/controlplane-keycloak' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
