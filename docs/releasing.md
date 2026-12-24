@@ -37,3 +37,5 @@ No manual image workflow, Git release or package version change is involved.
 The tooling archive and provider JAR remain available to existing consumers.
 Consumer migration and retirement of the Infra publisher are tracked in
 [FyberLabs/infra#5144](https://github.com/FyberLabs/infra/issues/5144).
+
+GHCR patch allocation accepts only stable vX.Y.Z tags without leading zeros.

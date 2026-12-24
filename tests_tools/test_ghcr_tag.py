@@ -57,3 +57,11 @@ esac
     else:
         assert not result.stdout
     assert "fixture-" not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("tag", ["v01.2.3", "v1.02.3", "v1.2.03"])
+def test_noncanonical_tag_stops_before_authentication(tag):
+    result = subprocess.run(["bash", str(SCRIPT), "owner/image", tag],
+                            env={"PATH": "/usr/bin"}, capture_output=True)
+    assert result.returncode == 1
+    assert not result.stderr
