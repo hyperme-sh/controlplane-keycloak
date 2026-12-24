@@ -116,6 +116,7 @@ jobs:
       - name: Publish immutable patch and refresh latest in both registries
         env:
           GH_TOKEN: ${{ github.token }}
+          ACR_NAME: ${{ vars.ACR_NAME }}
         run: bash scripts/publish-image.sh
       - name: Remove scoped credentials
         if: always()

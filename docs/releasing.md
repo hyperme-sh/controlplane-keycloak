@@ -9,7 +9,7 @@ to ACA managed identity. Explicit CLI arguments go directly to kc.sh.
 
 Pull requests build without publishing. After the tooling job succeeds on a
 push to main, the serialized publisher loads that build and publishes to
-`acrfybercg47.azurecr.io/controlplane-keycloak` and
+`${ACR_NAME}.azurecr.io/controlplane-keycloak` and
 `ghcr.io/hyperme-sh/controlplane-keycloak`. It increments the patch of the
 highest existing ACR vX.Y.Z tag, using the upstream version as a floor. Image
 patches can advance independently of upstream. The publisher locks the ACR
@@ -19,7 +19,8 @@ TEST follows latest. Production promotion is separate.
 
 The main-only publisher uses the `keycloak-azure-release` GitHub environment.
 Infra federates its OIDC subject to the Keycloak release identity and syncs
-`AZURE_CLIENT_ID` and `AZURE_TENANT_ID` as environment variables. The identity
+`AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `ACR_NAME` as environment variables.
+Tag inventory and publishing require the same bare registry name in `ACR_NAME`. The identity
 needs read, push and tag protection access on the Keycloak repository.
 If ACR reports that this specific repository does not exist, the first push
 creates it using the next patch above the upstream floor. Other inventory

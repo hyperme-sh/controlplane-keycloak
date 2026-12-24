@@ -31,11 +31,23 @@ def test_patch_allocation(monkeypatch):
         image.next_tag(None)
 
 
+def test_missing_registry(monkeypatch):
+    monkeypatch.delenv("ACR_NAME", raising=False)
+    with pytest.raises(ValueError, match="ACR_NAME"):
+        image.acr_tags()
+
+
 def test_first_acr_push_and_existing_inventory(monkeypatch):
+    monkeypatch.setenv("ACR_NAME", "fixtureacr")
     missing = ('ERROR: 2026-12-18 02:55:02.081674 Error: repository "controlplane-keycloak" '
                'is not found. Correlation ID: 80d92405-be12-44ff-825d-7dc875700d4c.')
     result = image.subprocess.CompletedProcess([], 1, "", missing)
-    monkeypatch.setattr(image.subprocess, "run", lambda *args, **kwargs: result)
+
+    def inventory(command, **kwargs):
+        assert command[command.index("-n") + 1] == "fixtureacr"
+        return result
+
+    monkeypatch.setattr(image.subprocess, "run", inventory)
     assert image.acr_tags() == []
     for message in (missing.replace("controlplane-keycloak", "other"), "access denied",
                     "timeout", "", missing + "\nERROR: unauthorized"):

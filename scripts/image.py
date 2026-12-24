@@ -1,5 +1,6 @@
 """Read the provider's upstream pin and allocate image patches independently."""
 import json
+import os
 import re
 import subprocess
 import sys
@@ -31,8 +32,11 @@ def next_tag(tags):
 
 
 def acr_tags():
+    registry = os.environ.get("ACR_NAME", "")
+    if not re.fullmatch("[a-z0-9]{5,50}", registry):
+        raise ValueError("ACR_NAME must be a registry name")
     result = subprocess.run(
-        ["az", "acr", "repository", "show-tags", "-n", "acrfybercg47",
+        ["az", "acr", "repository", "show-tags", "-n", registry,
          "--repository", "controlplane-keycloak", "--only-show-errors", "-o", "json"],
         text=True, capture_output=True, timeout=90,
     )
