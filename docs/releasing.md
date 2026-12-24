@@ -7,6 +7,12 @@ builds the [canonical image](../keycloak/runtime/Dockerfile) with the verified
 provider JAR, Hypermesh themes and Linux amd64 launcher. The launcher defaults
 to ACA managed identity. Explicit CLI arguments go directly to kc.sh.
 
+The Java install step uses the read-only workflow token with the GitHub
+release asset API. If that download fails, it tries the public Temurin URL
+without credentials. Both paths require the same SHA-256 before extraction.
+When updating Java, update the asset ID, URL and digest together in
+[`install-java.sh`](../scripts/install-java.sh).
+
 Pull requests build without publishing. After the tooling job succeeds on a
 push to main, the serialized publisher loads that build and publishes to
 `${ACR_NAME}.azurecr.io/controlplane-keycloak` and

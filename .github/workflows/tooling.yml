@@ -18,11 +18,14 @@ jobs:
         with:
           version: '0.11.26'
           python-version: '3.13'
-      - name: Install verified Java and Maven distributions
+      - name: Install verified Java distribution
         timeout-minutes: 12
-        run: |
-          bash scripts/install-java.sh
-          bash scripts/install-maven.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/install-java.sh
+      - name: Install verified Maven distribution
+        timeout-minutes: 12
+        run: bash scripts/install-maven.sh
       - name: Validate and retain the exact tooling archive
         env:
           RELEASE_ARTIFACT_DIR: ${{ runner.temp }}/keycloak-tested-tooling
