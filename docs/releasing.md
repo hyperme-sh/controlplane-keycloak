@@ -12,7 +12,9 @@ push to main, the serialized publisher loads that build and publishes to
 `${ACR_NAME}.azurecr.io/controlplane-keycloak` and
 `ghcr.io/hyperme-sh/controlplane-keycloak`. It increments the patch of the
 highest existing ACR vX.Y.Z tag, using the upstream version as a floor. Image
-patches can advance independently of upstream. The publisher locks the ACR
+patches can advance independently of upstream. If GHCR already has the candidate,
+the publisher advances one patch at a time until GHCR confirms the tag is absent.
+It stops on ambiguous responses or after 100 occupied candidates. The publisher locks the ACR
 tag, refuses to overwrite GHCR versions and checks manifest digests before
 advancing both `latest` tags. A partial publication can consume a patch.
 TEST follows latest. Production promotion is separate.

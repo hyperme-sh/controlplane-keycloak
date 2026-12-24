@@ -11,7 +11,8 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts/check-ghcr-tag.sh"
 @pytest.mark.parametrize("status,body,absent", [
     ("404", '{"errors":[{"code":"NAME_UNKNOWN"}]}', True),
     ("404", '{"errors":[{"code":"MANIFEST_UNKNOWN"}]}', True),
-    ("200", '{}', False),
+    ("200", '{"errors":[{"code":"MANIFEST_UNKNOWN"}]}', True),
+    ("200", '{"errors":[{"code":"DENIED"}]}', False),
     ("401", '{"errors":[{"code":"UNAUTHORIZED"}]}', False),
     ("403", '{"errors":[{"code":"DENIED"}]}', False),
     ("404", '{"errors":[{"code":"NAME_UNKNOWN"},{"code":"DENIED"}]}', False),
@@ -32,9 +33,10 @@ case "${!#}" in
   'https://ghcr.io/token?service=ghcr.io&scope=repository:owner/image:pull,push')
     [[ "$auth" == 'user = "actor:fixture-secret"' && "$STATUS" != auth-failed ]]
     echo '{"token":"fixture-bearer"}' ;;
-  'https://ghcr.io/v2/owner/image/manifests/v1.2.3')
+  'https://ghcr.io/v2/owner/image/manifests/v1.2.'[345])
     [[ "$auth" == 'header = "Authorization: Bearer fixture-bearer"' ]]
     [[ "$STATUS" != timeout ]] || exit 28
+    if [[ "$STATUS" == 200 && "${!#}" == */v1.2.5 ]]; then STATUS=404; fi
     while [[ "$1" != --output ]]; do shift; done
     printf '%s' "$BODY" > "$2"
     printf '%s' "$STATUS" ;;
@@ -50,4 +52,8 @@ esac
         capture_output=True, text=True,
     )
     assert (result.returncode == 0) is absent
+    if absent:
+        assert result.stdout.strip() == ("v1.2.5" if status == "200" else "v1.2.3")
+    else:
+        assert not result.stdout
     assert "fixture-" not in result.stdout + result.stderr
