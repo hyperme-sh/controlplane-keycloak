@@ -9,7 +9,7 @@ to ACA managed identity. Explicit CLI arguments go directly to kc.sh.
 
 Pull requests build without publishing. After the tooling job succeeds on a
 push to main, the serialized publisher loads that build and publishes to
-`acrfybercg47.azurecr.io/controlplane-keycloak` and
+`${ACR_NAME}.azurecr.io/controlplane-keycloak` and
 `ghcr.io/hyperme-sh/controlplane-keycloak`. It increments the patch of the
 highest existing ACR vX.Y.Z tag, using the upstream version as a floor. Image
 patches can advance independently of upstream. The publisher locks the ACR

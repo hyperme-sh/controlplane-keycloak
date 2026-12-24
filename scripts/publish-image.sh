@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-registry=acrfybercg47
+: "${ACR_NAME:?}"
+[[ "$ACR_NAME" =~ ^[a-z0-9]{5,50}$ ]]
+registry="$ACR_NAME"
 acr="$registry.azurecr.io/controlplane-keycloak"
 ghcr=ghcr.io/hyperme-sh/controlplane-keycloak
 current_main() {
