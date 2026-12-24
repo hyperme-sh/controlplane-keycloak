@@ -1,7 +1,7 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion><groupId>sh.hyperme</groupId><artifactId>startup-entra-provider</artifactId><version>0.1.2</version>
   <properties>
-    <keycloak.version>26.8.3</keycloak.version>
+    <keycloak.version>26.8.4</keycloak.version>
     <keycloak.digest>sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222</keycloak.digest>
     <maven.compiler.release>21</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding><project.build.outputTimestamp>2026-11-12T00:00:00Z</project.build.outputTimestamp></properties>
   <dependencies><dependency><groupId>org.keycloak</groupId><artifactId>keycloak-services</artifactId><version>${keycloak.version}</version><scope>provided</scope></dependency>
