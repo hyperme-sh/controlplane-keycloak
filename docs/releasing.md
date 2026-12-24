@@ -19,7 +19,8 @@ TEST follows latest. Production promotion is separate.
 
 The main-only publisher uses the `keycloak-azure-release` GitHub environment.
 Infra federates its OIDC subject to the Keycloak release identity and syncs
-`AZURE_CLIENT_ID` and `AZURE_TENANT_ID` as environment variables. The identity
+`AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `ACR_NAME` as environment variables.
+Tag inventory and publishing require the same bare registry name in `ACR_NAME`. The identity
 needs read, push and tag protection access on the Keycloak repository.
 If ACR reports that this specific repository does not exist, the first push
 creates it using the next patch above the upstream floor. Other inventory
