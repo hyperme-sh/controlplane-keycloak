@@ -3,6 +3,7 @@
 set -euo pipefail
 repository=$1
 tag=$2
+[[ "$tag" =~ ^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$ ]] || exit 1
 response=$(mktemp)
 trap 'rm -f -- "$response"' EXIT
 
@@ -11,7 +12,6 @@ token=$(printf 'user = "%s:%s"\n' "$GITHUB_ACTOR" "$GH_TOKEN" |
   curl --disable --config - --silent --show-error --fail --max-time 30 \
     "https://ghcr.io/token?service=ghcr.io&scope=repository:$repository:pull,push" |
   jq -er '.token | select(type == "string" and length > 0)')
-[[ "$tag" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]] || exit 1
 for ((attempt=0; attempt<100; attempt++)); do
   status=$(printf 'header = "Authorization: Bearer %s"\n' "$token" |
     curl --disable --config - --silent --show-error --max-time 30 \
