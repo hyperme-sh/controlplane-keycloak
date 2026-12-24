@@ -16,7 +16,7 @@ if [[ "$head_sha" != "$GITHUB_SHA" ]]; then echo "Superseded main build"; exit 0
 printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 az acr login --name "$registry" --only-show-errors
 tag=$(python3 scripts/image.py next-acr)
-bash scripts/check-ghcr-tag.sh "${ghcr#ghcr.io/}" "$tag"
+tag=$(bash scripts/check-ghcr-tag.sh "${ghcr#ghcr.io/}" "$tag")
 docker tag "keycloak-build:$GITHUB_SHA" "$acr:$tag"
 docker push "$acr:$tag"
 sha=$(digest "$acr:$tag")
