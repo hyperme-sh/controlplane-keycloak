@@ -5,7 +5,7 @@ unset PYTHONPATH UV_NO_SYNC
 bash scripts/build-startup-provider.sh
 uv lock --check
 uv sync --frozen --python 3.13  # NOSONAR: locked dependencies; the project itself builds once here
-uv run --no-sync python -m compileall -q keycloak
+uv run --no-sync python -m compileall -q keycloak tests_native
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 uv run --no-sync pytest -q tests tests_tools --junitxml="$scratch/source.xml"

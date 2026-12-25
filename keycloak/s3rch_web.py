@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Public client ``s3rch-web`` for the s3r.ch OAuth backup door.
+"""Public client ``s3rch-web`` for the s3r.ch static client.
 
 The realm file is the declaration. ``--import-realm`` applies it on first
 start only. A live realm is updated by ``ensure_s3rch_web``, which
@@ -27,16 +27,11 @@ from idp_enterprise import token_claim_mappers
 
 CLIENT_ID = "s3rch-web"
 REALM_PATH = Path(__file__).resolve().parent / "import" / "controlplane-realm.json"
-CALLBACK_PATH = "/api/identity/oauth/callback"
-
-# Exact callbacks: production, public merge-tracking test, and local Next.
-REDIRECT_URIS = (
-    "https://s3r.ch" + CALLBACK_PATH,
-    "https://www.s3r.ch" + CALLBACK_PATH,
-    "https://test.s3r.ch" + CALLBACK_PATH,
-    "http://localhost:3000" + CALLBACK_PATH,
-    "http://127.0.0.1:3000" + CALLBACK_PATH,
-)
+PRODUCTION_ORIGINS = ("https://s3r.ch", "https://www.s3r.ch")
+WEB_ORIGINS = (*PRODUCTION_ORIGINS, "https://test.s3r.ch")
+PAGES = ("/contacts", "/feed", "/feed/squad", "/forum", "/identity/devices", "/media")
+SIGN_IN_PATHS = ("/", *(path + suffix for path in PAGES for suffix in ("", "/")))
+REDIRECT_URIS = tuple(origin + path for origin in WEB_ORIGINS for path in SIGN_IN_PATHS)
 
 # openid is requested by s3r.ch. These defaults are what that request means.
 # No roles scope: this client does not call the control plane.
@@ -96,7 +91,7 @@ def valid_otp_label(key: str, value: Any) -> bool:
 
 
 def validate_declared_client(client: dict[str, Any], realm: dict[str, Any] | None = None) -> None:
-    """Fail closed if the realm file drifts from the s3r.ch backup contract."""
+    """Fail closed if the realm file drifts from the s3r.ch static client contract."""
     if client.get("clientId") != CLIENT_ID:
         raise S3rchClientError(f"clientId must be {CLIENT_ID}")
     if client.get("publicClient") is not True:
@@ -117,23 +112,10 @@ def validate_declared_client(client: dict[str, Any], realm: dict[str, Any] | Non
     if {key: value for key, value in attrs.items()
             if not valid_otp_label(key, value)} != DECLARED_ATTRIBUTES:
         raise S3rchClientError(f"{CLIENT_ID} attributes must be the declared set")
-    redirects = list(client.get("redirectUris") or [])
-    if redirects != list(REDIRECT_URIS):
-        raise S3rchClientError(f"{CLIENT_ID} redirects must be the declared callback list")
-    for uri in redirects:
-        if "*" in uri:
-            raise S3rchClientError(f"{CLIENT_ID} must not use a wildcard redirect")
-        parsed = urlparse(uri)
-        if not parsed.path.endswith(CALLBACK_PATH):
-            raise S3rchClientError(f"{CLIENT_ID} redirect must end at the OAuth callback")
-        if parsed.scheme == "https" and parsed.hostname not in {"s3r.ch", "www.s3r.ch", "test.s3r.ch"}:
-            raise S3rchClientError(f"{CLIENT_ID} https redirect must be an s3r.ch host")
-        if parsed.scheme == "http" and parsed.hostname not in {"localhost", "127.0.0.1"}:
-            raise S3rchClientError(f"{CLIENT_ID} http redirect must be loopback")
-        if parsed.scheme == "http" and parsed.port != 3000:
-            raise S3rchClientError(f"{CLIENT_ID} loopback redirect must use port 3000")
-    if client.get("webOrigins") not in ([], None):
-        raise S3rchClientError(f"{CLIENT_ID} does not need web origins")
+    if client.get("redirectUris") != list(REDIRECT_URIS):
+        raise S3rchClientError(f"{CLIENT_ID} requires the exact static sign-in pages")
+    if client.get("webOrigins") != list(WEB_ORIGINS):
+        raise S3rchClientError(f"{CLIENT_ID} requires the exact static site origins")
     default_scopes = list(client.get("defaultClientScopes") or [])
     optional_scopes = list(client.get("optionalClientScopes") or [])
     if "offline_access" in default_scopes or "offline_access" in optional_scopes:
@@ -180,7 +162,7 @@ def upsert_payload(declared: dict[str, Any], existing: dict[str, Any] | None) ->
     payload["serviceAccountsEnabled"] = False
     payload["fullScopeAllowed"] = False
     payload["redirectUris"] = list(REDIRECT_URIS)
-    payload["webOrigins"] = []
+    payload["webOrigins"] = list(WEB_ORIGINS)
     payload["defaultClientScopes"] = list(DEFAULT_CLIENT_SCOPES)
     payload["optionalClientScopes"] = list(OPTIONAL_CLIENT_SCOPES)
     payload.pop("secret", None)

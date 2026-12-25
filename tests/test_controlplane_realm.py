@@ -554,7 +554,7 @@ def _s3rch_module():
 
 
 def test_s3rch_web_client_contract() -> None:
-    """s3r.ch backup client: public PKCE, exact callbacks, no secret, no roles."""
+    """s3r.ch static client: public PKCE, exact callbacks, no secret, no roles."""
     module = _s3rch_module()
     client = module.declared_client(_realm())
     module.validate_declared_client(client)
@@ -564,14 +564,12 @@ def test_s3rch_web_client_contract() -> None:
     assert client["directAccessGrantsEnabled"] is False
     assert client["attributes"] == {"pkce.code.challenge.method": "S256"}
     assert "oauth2.device.authorization.grant.enabled" not in client["attributes"]
-    assert client["redirectUris"] == [
-        "https://s3r.ch/api/identity/oauth/callback",
-        "https://www.s3r.ch/api/identity/oauth/callback",
-        "https://test.s3r.ch/api/identity/oauth/callback",
-        "http://localhost:3000/api/identity/oauth/callback",
-        "http://127.0.0.1:3000/api/identity/oauth/callback",
-    ]
-    assert client["webOrigins"] == []
+    origins = ["https://s3r.ch", "https://www.s3r.ch", "https://test.s3r.ch"]
+    paths = ["/", "/contacts", "/feed", "/feed/squad", "/forum", "/identity/devices", "/media"]
+    paths = ["/"] + [variant for page in paths[1:] for variant in (page, page + "/")]
+    assert len(client["redirectUris"]) == 39
+    assert client["redirectUris"] == [origin + path for origin in origins for path in paths]
+    assert client["webOrigins"] == origins
     assert client["defaultClientScopes"] == ["basic", "email", "profile", "acr"]
     assert "roles" not in client["defaultClientScopes"]
     assert client["optionalClientScopes"] == []
@@ -579,6 +577,22 @@ def test_s3rch_web_client_contract() -> None:
     assert "groups" not in {item["name"] for item in client["protocolMappers"]}
     providers = {item["alias"] for item in _realm()["identityProviders"]}
     assert providers == {"microsoft", "github", "google"}
+
+
+@pytest.mark.parametrize("field,value", [
+    ("redirectUris", "https://s3r.ch/api/identity/oauth/callback"),
+    ("redirectUris", "https://s3r.ch/feed//"),
+    ("redirectUris", "https://s3r.ch/*"),
+    ("redirectUris", "https://unregistered.s3r.ch/"),
+    ("redirectUris", "http://localhost:3000/"),
+    ("webOrigins", "*"), ("webOrigins", "+"), ("webOrigins", "https://s3r.ch/"),
+])
+def test_s3rch_rejects_unregistered_pages_and_origins(field, value):
+    module = _s3rch_module()
+    client = module.declared_client(_realm())
+    client[field][0] = value
+    with pytest.raises(module.S3rchClientError, match="exact static"):
+        module.validate_declared_client(client)
 
 
 def test_s3rch_web_upsert_is_idempotent() -> None:
@@ -595,7 +609,7 @@ def test_s3rch_web_upsert_is_idempotent() -> None:
     assert "secret" not in client
     assert client["fullScopeAllowed"] is False
     assert client["redirectUris"] == list(module.REDIRECT_URIS)
-    assert client["webOrigins"] == []
+    assert client["webOrigins"] == list(module.WEB_ORIGINS)
     assert client["attributes"]["pkce.code.challenge.method"] == "S256"
     assert client["attributes"]["oauth2.device.authorization.grant.enabled"] is None
     assert client["attributes"]["access.token.lifespan"] is None
@@ -706,7 +720,7 @@ def test_s3rch_web_corrects_drift_and_keeps_other_clients() -> None:
     assert client["implicitFlowEnabled"] is False
     assert client["fullScopeAllowed"] is False
     assert client["redirectUris"] == list(module.REDIRECT_URIS)
-    assert client["webOrigins"] == []
+    assert client["webOrigins"] == list(module.WEB_ORIGINS)
     assert client["attributes"]["pkce.code.challenge.method"] == "S256"
     assert client["attributes"]["oauth2.device.authorization.grant.enabled"] is None
     assert client["attributes"]["hand.edit"] is None
