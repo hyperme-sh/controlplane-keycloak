@@ -13,11 +13,15 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.keycloak.util.JsonSerialization;
 
 /** The issuer only consumes the claims-only ACL binding. */
 final class SeaLookup {
+    // Match the two credential slots in ACL. Never queue token workers behind them.
+    private static final Semaphore SLOTS = new Semaphore(2);
     private static final String PATH = "/api/v1/acl/sociacl/credential-source/read";
     private static final Pattern SEA = Pattern.compile("[A-Za-z0-9_-]{64}[.][A-Za-z0-9_-]{64}");
     private static final ObjectReader JSON = JsonSerialization.mapper.readerFor(JsonNode.class)
@@ -71,6 +75,19 @@ final class SeaLookup {
     static Optional<Keys> read(String issuer, String subject, Map<String, String> env) {
         if (!issuer.equals(env.get("S3RCH_OAUTH_ISSUER")) || !issuer.startsWith("https://")
                 || !issuer.endsWith("/realms/controlplane")) return Optional.empty();
+        return limited(() -> lookup(issuer, subject, env));
+    }
+
+    static Optional<Keys> limited(Supplier<Optional<Keys>> lookup) {
+        if (!SLOTS.tryAcquire()) return Optional.empty();
+        try {
+            return lookup.get();
+        } finally {
+            SLOTS.release();
+        }
+    }
+
+    private static Optional<Keys> lookup(String issuer, String subject, Map<String, String> env) {
         try {
             Query query = new Query(uuid(env, "S3RCH_SPANOPTICON_TENANT_ID"), uuid(env, "S3RCH_ACL_SOURCE_ID"),
                     issuer, subject, Instant.now().getEpochSecond());

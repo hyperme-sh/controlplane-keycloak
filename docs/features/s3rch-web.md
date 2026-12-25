@@ -50,3 +50,6 @@ absent. No login or recovery state is stored by the mapper.
 The existing interactive age and terms client list stays unchanged. Adding
 a product to that policy requires a separate decision by the identity owner.
 These claims convey signing identity only and grant no age or terms status.
+
+Each Keycloak process allows two simultaneous ACL lookups. Further requests
+skip the lookup and receive neither SEA claim while both slots are busy.

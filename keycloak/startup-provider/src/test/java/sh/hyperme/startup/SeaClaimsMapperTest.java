@@ -4,6 +4,9 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.keycloak.util.JsonSerialization;
 
@@ -57,5 +60,35 @@ class SeaClaimsMapperTest {
                 "https://user@acl.example", ORIGIN + "#x"}) {
             assertThrows(IllegalArgumentException.class, () -> QUERY.request(invalid, "fixture"));
         }
+    }
+
+    @Test void saturatedIssuerSkipsLookupAndAlwaysReleasesSlots() throws Exception {
+        var entered = new CountDownLatch(2);
+        var finish = new CountDownLatch(1);
+        var pair = Optional.of(new SeaLookup.Keys(OWNER, CURRENT));
+        try (var workers = Executors.newFixedThreadPool(3)) {
+            try {
+                for (int i = 0; i < 2; i++) {
+                    workers.submit(() -> SeaLookup.limited(() -> {
+                        entered.countDown();
+                        try {
+                            finish.await();
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                        }
+                        return pair;
+                    }));
+                }
+                assertTrue(entered.await(5, TimeUnit.SECONDS));
+                var skipped = workers.submit(() -> SeaLookup.limited(() -> fail("lookup started while saturated")));
+                assertTrue(skipped.get(5, TimeUnit.SECONDS).isEmpty());
+            } finally {
+                finish.countDown();
+            }
+        }
+        assertThrows(IllegalStateException.class, () -> SeaLookup.limited(() -> {
+            throw new IllegalStateException("provider unavailable");
+        }));
+        assertEquals(pair, SeaLookup.limited(() -> SeaLookup.limited(() -> pair)));
     }
 }
