@@ -202,8 +202,7 @@ def test_declared_client_login_refresh_and_realm_patch_rollback(provider):
         C['continuity'](initial, current, issuer=issuer, baseline_revision=BASELINE,
                         candidate_revision=CANDIDATE, now=time.time(), max_age=300)
         for client in clients:
-            headers = {'Origin': 'https://canary.example.invalid'} if client == 's3rch-web' else {}
-    tokens = transport.post(issuer + '/protocol/openid-connect/token', headers=headers, data={
+            tokens = transport.post(issuer + '/protocol/openid-connect/token', data={
                 'grant_type': 'refresh_token', 'client_id': client,
                 'refresh_token': sessions[client]['refresh_token']}).raise_for_status().json()
             C['session_continuity'](original[client], claims(transport, issuer, tokens['access_token']),
