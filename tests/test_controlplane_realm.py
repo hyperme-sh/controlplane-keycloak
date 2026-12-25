@@ -635,7 +635,7 @@ def test_s3rch_web_upsert_is_idempotent() -> None:
         "/clients/native-1/optional-client-scopes/microprofile-jwt",
         "/clients/native-1/optional-client-scopes/offline",
     }
-    assert len(admin.mapper_posts) == 9
+    assert len(admin.mapper_posts) == len(module.declared_protocol_mappers())
     names = {item["name"] for item in admin.mappers["native-1"]}
     assert names == {item["name"] for item in module.declared_protocol_mappers()}
     assert "groups" not in names
