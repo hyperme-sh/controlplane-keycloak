@@ -53,3 +53,22 @@ These claims convey signing identity only and grant no age or terms status.
 
 Each Keycloak process allows two simultaneous ACL lookups. Further requests
 skip the lookup and receive neither SEA claim while both slots are busy.
+
+## Browser API access
+
+The issuer operator can enable a space-separated subset of the browser
+operations in `S3RCH_BROWSER_SCOPES`. Missing, empty or unknown entries disable
+the additional grant. Only the access token of a mapped account gets the
+additional `s3rch-web` audience and selected scopes. No browser request chooses
+the tenant or expands that selection.
+
+- ACL read and write operations cover contacts, statements, delegations,
+  media and signed vault requests.
+- Storage read and write operations cover objects, records, media records
+  and encrypted payloads. Observation, retirement and allocation issuance
+  have separate permissions.
+- `turn:allocate` authorizes a short-lived relay allocation.
+
+The issuer does not delegate credential-source access, private vault storage,
+replay consumption, TEST actions or administrative access. Each resource owner
+checks current authorization. See the [edge contract](https://github.com/hyperme-sh/controlplane-edge/pull/146).
