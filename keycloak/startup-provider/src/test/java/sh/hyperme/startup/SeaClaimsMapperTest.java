@@ -1,6 +1,12 @@
 package sh.hyperme.startup;
 
 import java.io.IOException;
+import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
+import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.util.List;
+import java.util.concurrent.Flow;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -90,5 +96,40 @@ class SeaClaimsMapperTest {
             throw new IllegalStateException("provider unavailable");
         }));
         assertEquals(pair, SeaLookup.limited(() -> SeaLookup.limited(() -> pair)));
+    }
+
+    private record Response(int statusCode, HttpHeaders headers, HttpClient.Version version)
+            implements HttpResponse.ResponseInfo {}
+
+    private static final class Stream implements Flow.Subscription {
+        boolean cancelled;
+        @Override public void request(long count) { assertTrue(count > 0); }
+        @Override public void cancel() { cancelled = true; }
+    }
+
+    @Test void acceptsStreamedJsonOnlyWithinTheByteLimit() throws Exception {
+        for (var version : HttpClient.Version.values()) {
+            var fields = new HashMap<String, List<String>>();
+            fields.put("Content-Type", List.of("application/json"));
+            if (version == HttpClient.Version.HTTP_1_1) fields.put("Transfer-Encoding", List.of("chunked"));
+            var response = new Response(200, HttpHeaders.of(fields, (k, v) -> true), version);
+            var body = SeaLookup.bounded(response);
+            var stream = new Stream();
+            body.onSubscribe(stream);
+            byte[] json = JsonSerialization.writeValueAsBytes(answer());
+            body.onNext(List.of(ByteBuffer.wrap(json, 0, 10)));
+            body.onNext(List.of(ByteBuffer.wrap(json, 10, json.length - 10)));
+            body.onComplete();
+            assertTrue(QUERY.decode(body.getBody().toCompletableFuture().join(), 100).isPresent());
+            assertFalse(stream.cancelled);
+
+            var oversized = SeaLookup.bounded(response);
+            oversized.onSubscribe(stream);
+            oversized.onNext(List.of(ByteBuffer.allocate(4096)));
+            assertFalse(stream.cancelled);
+            oversized.onNext(List.of(ByteBuffer.allocate(1)));
+            assertTrue(stream.cancelled);
+            assertEquals(0, oversized.getBody().toCompletableFuture().join().length);
+        }
     }
 }

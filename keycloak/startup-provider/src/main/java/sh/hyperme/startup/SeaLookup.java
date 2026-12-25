@@ -5,6 +5,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectReader;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Flow;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -93,11 +100,16 @@ final class SeaLookup {
                     issuer, subject, Instant.now().getEpochSecond());
             HttpRequest request = query.request(env.getOrDefault("S3RCH_ACL_ORIGIN", ""),
                     env.getOrDefault("S3RCH_ACL_API_KEY", ""));
-            var response = Transport.CLIENT.send(request, SeaLookup::bounded);
-            return query.decode(response.body(), Instant.now().getEpochSecond());
+            var pending = Transport.CLIENT.sendAsync(request, SeaLookup::bounded);
+            try {
+                var response = pending.get(2, TimeUnit.SECONDS);
+                return query.decode(response.body(), Instant.now().getEpochSecond());
+            } finally {
+                if (!pending.isDone()) pending.cancel(true);
+            }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-        } catch (IOException | IllegalArgumentException unavailable) {
+        } catch (IOException | IllegalArgumentException | ExecutionException | TimeoutException unavailable) {
             // No claim on missing configuration, conflicts or malformed responses.
         }
         return Optional.empty();
@@ -110,15 +122,47 @@ final class SeaLookup {
         return value;
     }
 
-    private static HttpResponse.BodySubscriber<byte[]> bounded(HttpResponse.ResponseInfo info) {
+    static HttpResponse.BodySubscriber<byte[]> bounded(HttpResponse.ResponseInfo info) {
         var headers = info.headers();
-        long length = headers.firstValueAsLong("Content-Length").orElse(-1);
-        if (info.statusCode() != 200 || length < 1 || length > 4096
-                || headers.firstValue("Transfer-Encoding").isPresent()
+        if (info.statusCode() != 200
                 || !headers.firstValue("Content-Type").orElse("").equalsIgnoreCase("application/json")
                 || !headers.firstValue("Content-Encoding").orElse("identity").equalsIgnoreCase("identity")) {
             return HttpResponse.BodySubscribers.replacing(new byte[0]);
         }
-        return HttpResponse.BodySubscribers.ofByteArray();
+        return new LimitedBody();
+    }
+
+    // The edge streams responses and strips Content-Length. Count the actual
+    // bytes and cancel before copying any chunk that would exceed the limit.
+    private static final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
+        private final CompletableFuture<byte[]> result = new CompletableFuture<>();
+        private final ByteBuffer buffer = ByteBuffer.allocate(4096);
+        private Flow.Subscription subscription;
+
+        @Override public CompletableFuture<byte[]> getBody() { return result; }
+
+        @Override public void onSubscribe(Flow.Subscription upstream) {
+            subscription = upstream;
+            upstream.request(Long.MAX_VALUE);
+        }
+
+        @Override public void onNext(List<ByteBuffer> chunks) {
+            for (ByteBuffer chunk : chunks) {
+                if (chunk.remaining() > buffer.remaining()) {
+                    subscription.cancel();
+                    result.complete(new byte[0]);
+                    return;
+                }
+                buffer.put(chunk);
+            }
+        }
+
+        @Override public void onComplete() {
+            result.complete(java.util.Arrays.copyOf(buffer.array(), buffer.position()));
+        }
+
+        @Override public void onError(Throwable failure) {
+            result.completeExceptionally(failure);
+        }
     }
 }
