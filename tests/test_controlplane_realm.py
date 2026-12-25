@@ -573,7 +573,13 @@ def test_s3rch_web_client_contract() -> None:
     assert client["defaultClientScopes"] == ["basic", "email", "profile", "acr"]
     assert "roles" not in client["defaultClientScopes"]
     assert client["optionalClientScopes"] == []
-    assert client["protocolMappers"] == [*module.token_claim_mappers(), module.SEA_CLAIMS_MAPPER]
+    assert client["protocolMappers"] == [*module.token_claim_mappers(), module.ENROLLMENT_AUDIENCE, module.SEA_CLAIMS_MAPPER]
+    assert module.ENROLLMENT_AUDIENCE["protocolMapper"] == "oidc-audience-mapper"
+    assert module.ENROLLMENT_AUDIENCE["config"] == {
+        "included.custom.audience": "s3rch-sea-enrollment",
+        "id.token.claim": "false",
+        "access.token.claim": "true",
+    }
     assert module.SEA_CLAIMS_MAPPER["protocolMapper"] == "hyperme-s3rch-sea-claims"
     without_sea = dict(client, protocolMappers=module.token_claim_mappers())
     with pytest.raises(module.S3rchClientError, match="SEA claims"):

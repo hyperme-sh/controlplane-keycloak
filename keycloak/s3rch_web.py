@@ -75,6 +75,18 @@ def declared_client(realm: dict[str, Any] | None = None) -> dict[str, Any]:
     return matches[0]
 
 
+ENROLLMENT_AUDIENCE = {
+    "name": "s3rch-sea-enrollment",
+    "protocol": "openid-connect",
+    "protocolMapper": "oidc-audience-mapper",
+    "consentRequired": False,
+    "config": {
+        "included.custom.audience": "s3rch-sea-enrollment",
+        "id.token.claim": "false",
+        "access.token.claim": "true"
+    }
+}
+
 SEA_CLAIMS_MAPPER = {
     "name": "s3rch-sea-claims",
     "protocol": "openid-connect",
@@ -92,7 +104,7 @@ SEA_CLAIMS_MAPPER = {
 def declared_protocol_mappers(realm: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Broker claims and issuer-resolved SEA keys. No portal groups mapper."""
     del realm
-    return [*token_claim_mappers(), SEA_CLAIMS_MAPPER]
+    return [*token_claim_mappers(), ENROLLMENT_AUDIENCE, SEA_CLAIMS_MAPPER]
 
 
 def valid_otp_label(key: str, value: Any) -> bool:

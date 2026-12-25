@@ -72,3 +72,11 @@ the tenant or expands that selection.
 The issuer does not delegate credential-source access, private vault storage,
 replay consumption, TEST actions or administrative access. Each resource owner
 checks current authorization. See the [edge contract](https://github.com/hyperme-sh/controlplane-edge/pull/146).
+
+## Enrollment audience
+
+Every s3rch-web access token includes `s3rch-sea-enrollment` so an account
+can prove key possession to [Auth](https://github.com/hyperme-sh/auth-service/pull/175)
+before it has a SEA mapping. This mapper adds no scopes, roles, ID token
+claims or general browser API access. The existing SEA and API scope
+decisions remain independent. See [HM-007](https://github.com/hyperme-sh/docs/blob/main/planning/roadmap.md).
