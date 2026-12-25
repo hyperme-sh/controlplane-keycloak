@@ -132,4 +132,20 @@ class SeaClaimsMapperTest {
             assertEquals(0, oversized.getBody().toCompletableFuture().join().length);
         }
     }
+
+    @Test void browserScopesAreExplicitAndCannotIncludeServicePermissions() {
+        var access = new org.keycloak.representations.AccessToken();
+        access.setScope("openid");
+        access.addAudience("account");
+        for (String invalid : List.of("", "turn:allocate acl:identity:credential-source",
+                "storage:replays:consume", "storage:vault:read", "acl:statements:test-signup", "*")) {
+            SeaClaimsMapper.grantBrowserScopes(access, invalid);
+            assertEquals("openid", access.getScope());
+            assertFalse(access.hasAudience("s3rch-web"));
+        }
+        SeaClaimsMapper.grantBrowserScopes(access, "turn:allocate acl:media:read turn:allocate");
+        assertEquals("openid turn:allocate acl:media:read", access.getScope());
+        assertTrue(access.hasAudience("s3rch-web"));
+        assertTrue(access.hasAudience("account"));
+    }
 }

@@ -1,6 +1,9 @@
 package sh.hyperme.startup;
 
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import org.keycloak.representations.AccessToken;
 import java.util.Map;
 import java.util.Optional;
 import org.keycloak.models.ClientSessionContext;
@@ -18,6 +21,14 @@ public final class SeaClaimsMapper extends AbstractOIDCProtocolMapper
         implements OIDCAccessTokenMapper, OIDCIDTokenMapper {
     private static final String ID = "hyperme-s3rch-sea-claims";
     private static final String CLIENT = "s3rch-web";
+
+    private static final Set<String> BROWSER_SCOPES = Set.of(
+            "acl:contacts:read", "acl:contacts:write", "acl:statements:read", "acl:statements:write",
+            "acl:delegations:read", "acl:delegations:write", "acl:media:read", "acl:media:write",
+            "acl:vault:read", "acl:vault:write", "storage:objects:read", "storage:objects:write",
+            "storage:records:read", "storage:records:write", "storage:media:read", "storage:media:write",
+            "storage:media:payload:read", "storage:media:payload:write", "storage:media:observe",
+            "storage:media:retire", "storage:allocations:issue", "turn:allocate");
 
     @Override public String getId() { return ID; }
     @Override public String getDisplayCategory() { return TOKEN_MAPPER_CATEGORY; }
@@ -46,7 +57,23 @@ public final class SeaClaimsMapper extends AbstractOIDCProtocolMapper
         }
         if (issuer.equals(decision.issuer()) && subject.equals(decision.subject())) {
             apply(token.getOtherClaims(), decision.keys());
+            if (decision.keys().isPresent() && token instanceof AccessToken access) {
+                grantBrowserScopes(access, System.getenv("S3RCH_BROWSER_SCOPES"));
+            }
         }
+    }
+
+    static void grantBrowserScopes(AccessToken access, String configured) {
+        if (configured == null || configured.isBlank()) return;
+        var enabled = List.of(configured.strip().split("\\s+"));
+        if (!BROWSER_SCOPES.containsAll(enabled)) return;
+        var scopes = new LinkedHashSet<String>();
+        if (access.getScope() != null && !access.getScope().isBlank()) {
+            scopes.addAll(List.of(access.getScope().strip().split("\\s+")));
+        }
+        scopes.addAll(enabled);
+        access.setScope(String.join(" ", scopes));
+        access.addAudience(CLIENT);
     }
 
     static void apply(Map<String, Object> claims, Optional<SeaLookup.Keys> keys) {
