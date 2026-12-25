@@ -34,7 +34,7 @@ def test_production_import_leaves_login_disabled():
 @pytest.mark.parametrize("callback", [
     "https://test.s3r.ch/auth/callback", "http://s3r.ch/auth/callback",
     "https://s3r.ch/auth/\x00callback", "https://s3r.ch/auth/<callback>",
-    "https://s3r.ch/api/identity/oauth/callback", "https://s3r.ch/feed/",
+    "https://s3r.ch/api/identity/oauth/callback", "https://s3r.ch/feed//",
     "https://s3r.ch/*", "https://s3r.ch:443/auth/callback",
     "https://s3r.ch@foreign.example/auth/callback", "https://s3r.ch/auth/../callback",
 ])
@@ -44,7 +44,7 @@ def test_production_import_refuses_noncanonical_callbacks(callback):
 
 
 def test_production_static_pages_use_only_configured_origins():
-    pages = ["https://s3r.ch/", "https://www.s3r.ch/feed"]
+    pages = ["https://s3r.ch/", "https://www.s3r.ch/feed", "https://www.s3r.ch/feed/"]
     realm = render(CALLBACKS | {"s3rch-web": pages})
     client = next(c for c in realm["clients"] if c["clientId"] == "s3rch-web")
     assert client["redirectUris"] == pages

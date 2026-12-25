@@ -29,7 +29,8 @@ CLIENT_ID = "s3rch-web"
 REALM_PATH = Path(__file__).resolve().parent / "import" / "controlplane-realm.json"
 PRODUCTION_ORIGINS = ("https://s3r.ch", "https://www.s3r.ch")
 WEB_ORIGINS = (*PRODUCTION_ORIGINS, "https://test.s3r.ch")
-SIGN_IN_PATHS = ("/", "/contacts", "/feed", "/feed/squad", "/forum", "/identity/devices", "/media")
+PAGES = ("/contacts", "/feed", "/feed/squad", "/forum", "/identity/devices", "/media")
+SIGN_IN_PATHS = ("/", *(path + suffix for path in PAGES for suffix in ("", "/")))
 REDIRECT_URIS = tuple(origin + path for origin in WEB_ORIGINS for path in SIGN_IN_PATHS)
 
 # openid is requested by s3r.ch. These defaults are what that request means.

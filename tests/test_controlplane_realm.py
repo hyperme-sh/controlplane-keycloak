@@ -566,6 +566,8 @@ def test_s3rch_web_client_contract() -> None:
     assert "oauth2.device.authorization.grant.enabled" not in client["attributes"]
     origins = ["https://s3r.ch", "https://www.s3r.ch", "https://test.s3r.ch"]
     paths = ["/", "/contacts", "/feed", "/feed/squad", "/forum", "/identity/devices", "/media"]
+    paths = ["/"] + [variant for page in paths[1:] for variant in (page, page + "/")]
+    assert len(client["redirectUris"]) == 39
     assert client["redirectUris"] == [origin + path for origin in origins for path in paths]
     assert client["webOrigins"] == origins
     assert client["defaultClientScopes"] == ["basic", "email", "profile", "acr"]
@@ -579,7 +581,7 @@ def test_s3rch_web_client_contract() -> None:
 
 @pytest.mark.parametrize("field,value", [
     ("redirectUris", "https://s3r.ch/api/identity/oauth/callback"),
-    ("redirectUris", "https://s3r.ch/feed/"),
+    ("redirectUris", "https://s3r.ch/feed//"),
     ("redirectUris", "https://s3r.ch/*"),
     ("redirectUris", "https://unregistered.s3r.ch/"),
     ("redirectUris", "http://localhost:3000/"),

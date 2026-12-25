@@ -3,7 +3,7 @@
 The public client `s3rch-web` uses authorization code with S256 PKCE.
 The browser returns to its current page on https://s3r.ch, https://www.s3r.ch
 or https://test.s3r.ch. The realm imports and reconciles those three exact
-web origins and seven redirect paths on each origin.
+web origins and 13 exact redirect paths on each origin.
 
 - `/`
 - `/contacts`
@@ -14,8 +14,9 @@ web origins and seven redirect paths on each origin.
 - `/media`
 
 The Workers Assets SPA fallback in [the static build](https://github.com/FyberLabs/s3r.ch/pull/931)
-does not declare path normalization. Use the canonical pages before starting
-sign-in. A path such as `/feed/` fails exact matching. Local development
+preserves the requested pathname. Each non-root page registers both exact
+forms, such as `/feed` and `/feed/`. The root appears once. This gives 26
+production URLs and 13 TEST URLs. Double slashes are invalid. Local development
 requires a separate local realm. The shared client has no loopback redirects.
 
 The production bootstrap accepts a production page or a list of production
