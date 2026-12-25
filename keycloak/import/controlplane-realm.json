@@ -1181,6 +1181,18 @@
             "id.token.claim": "false",
             "userinfo.token.claim": "false"
           }
+        },
+        {
+          "name": "s3rch-sea-claims",
+          "protocol": "openid-connect",
+          "protocolMapper": "hyperme-s3rch-sea-claims",
+          "consentRequired": false,
+          "config": {
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
         }
       ]
     }

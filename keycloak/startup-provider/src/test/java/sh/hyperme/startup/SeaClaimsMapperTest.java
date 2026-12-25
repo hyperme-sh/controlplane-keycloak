@@ -1,0 +1,61 @@
+package sh.hyperme.startup;
+
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.keycloak.util.JsonSerialization;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class SeaClaimsMapperTest {
+    private static final String ISSUER = "https://auth.example/realms/controlplane";
+    private static final String ORIGIN = "https://acl.example";
+    private static final String TENANT = "00000000-0000-4000-8000-000000000001";
+    private static final String SOURCE = "00000000-0000-4000-8000-000000000002";
+    private static final String OWNER = "a".repeat(64) + "." + "b".repeat(64);
+    private static final String CURRENT = "c".repeat(64) + "." + "d".repeat(64);
+    private static final SeaLookup.Query QUERY = new SeaLookup.Query(TENANT, SOURCE, ISSUER, "member", 100);
+
+    private static Map<String, Object> answer() {
+        return new HashMap<>(Map.of("version", 1, "tenant", TENANT, "source", SOURCE, "evaluatedAt", 100,
+                "credential", QUERY.credential(), "principal", OWNER, "currentKey", CURRENT));
+    }
+
+    @Test void issuesOnlyResolvedKeysAndClearsStaleClaims() throws IOException {
+        var response = JsonSerialization.writeValueAsBytes(answer());
+        var result = QUERY.decode(response, 100);
+        var claims = new HashMap<String, Object>();
+        SeaClaimsMapper.apply(claims, result);
+        assertEquals(Map.of("principal", OWNER, "currentKey", CURRENT), claims);
+        SeaClaimsMapper.apply(claims, Optional.empty());
+        assertTrue(claims.isEmpty());
+        assertTrue(QUERY.decode(response, 101).isEmpty());
+    }
+
+    @Test void refusesForeignOrMalformedMappings() throws IOException {
+        for (var field : answer().keySet()) {
+            var response = answer();
+            response.put(field, "other");
+            assertTrue(QUERY.decode(JsonSerialization.writeValueAsBytes(response), 100).isEmpty(), field);
+        }
+        var extra = answer();
+        extra.put("history", Map.of());
+        assertTrue(QUERY.decode(JsonSerialization.writeValueAsBytes(extra), 100).isEmpty());
+        assertTrue(QUERY.decode(new byte[4097], 100).isEmpty());
+        assertThrows(IOException.class, () -> QUERY.decode("null {}".getBytes(java.nio.charset.StandardCharsets.UTF_8), 100));
+    }
+
+    @Test void bindsTheServerSelectedTenantAndIssuer() throws IOException {
+        assertEquals(Map.of("kind", "oidc", "iss", ISSUER, "tenant", TENANT, "sub", "member"), QUERY.credential());
+        var request = QUERY.request(ORIGIN, "fixture");
+        assertEquals(ORIGIN + "/api/v1/acl/sociacl/credential-source/read", request.uri().toString());
+        assertEquals(TENANT, request.headers().firstValue("X-Tenant-ID").orElseThrow());
+        assertTrue(SeaLookup.read(ISSUER, "member", Map.of()).isEmpty());
+        for (var invalid : new String[]{"http://acl.example", ORIGIN + "/path", ORIGIN + "?next=1",
+                "https://user@acl.example", ORIGIN + "#x"}) {
+            assertThrows(IllegalArgumentException.class, () -> QUERY.request(invalid, "fixture"));
+        }
+    }
+}

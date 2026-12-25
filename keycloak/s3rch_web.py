@@ -75,10 +75,24 @@ def declared_client(realm: dict[str, Any] | None = None) -> dict[str, Any]:
     return matches[0]
 
 
+SEA_CLAIMS_MAPPER = {
+    "name": "s3rch-sea-claims",
+    "protocol": "openid-connect",
+    "protocolMapper": "hyperme-s3rch-sea-claims",
+    "consentRequired": False,
+    "config": {
+        "id.token.claim": "true",
+        "access.token.claim": "true",
+        "userinfo.token.claim": "false",
+        "introspection.token.claim": "false",
+    },
+}
+
+
 def declared_protocol_mappers(realm: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """``idp_*`` claims only. No portal groups mapper."""
+    """Broker claims and issuer-resolved SEA keys. No portal groups mapper."""
     del realm
-    return token_claim_mappers()
+    return [*token_claim_mappers(), SEA_CLAIMS_MAPPER]
 
 
 def valid_otp_label(key: str, value: Any) -> bool:
@@ -128,7 +142,7 @@ def validate_declared_client(client: dict[str, Any], realm: dict[str, Any] | Non
         raise S3rchClientError(f"{CLIENT_ID} optional client scopes drifted")
     if client.get("protocolMappers") != declared_protocol_mappers(realm):
         raise S3rchClientError(
-            f"{CLIENT_ID} protocol mappers must be idp_enterprise.token_claim_mappers()"
+            f"{CLIENT_ID} protocol mappers must match the declared broker and SEA claims"
         )
     names = [item.get("name") for item in client.get("protocolMappers") or []]
     if "groups" in names:
