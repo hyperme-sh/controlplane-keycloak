@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from s3rch_web import PRODUCTION_ORIGINS, SIGN_IN_PATHS
+from s3rch_web import PRODUCTION_ORIGINS, SIGN_IN_PATHS, SEA_CLAIMS_MAPPER
 
 SITES = {
     "fyberlabs-web": {"fyberlabs.com", "www.fyberlabs.com"},
@@ -62,6 +62,7 @@ def render(callbacks):
             "attributes": {"pkce.code.challenge.method": "S256"},
         })
         if client_id == "s3rch-web":
+            clients[-1]["protocolMappers"] = [SEA_CLAIMS_MAPPER]
             clients[-1]["webOrigins"] = sorted({"https://" + urlsplit(uri).netloc for uri in redirects})
     return {
         "realm": "controlplane",

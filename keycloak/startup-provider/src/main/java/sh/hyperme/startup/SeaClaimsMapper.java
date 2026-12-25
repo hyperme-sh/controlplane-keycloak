@@ -1,0 +1,60 @@
+package sh.hyperme.startup;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.keycloak.models.ClientSessionContext;
+import org.keycloak.models.KeycloakSession;
+import org.keycloak.models.ProtocolMapperModel;
+import org.keycloak.models.UserSessionModel;
+import org.keycloak.protocol.oidc.mappers.AbstractOIDCProtocolMapper;
+import org.keycloak.protocol.oidc.mappers.OIDCAccessTokenMapper;
+import org.keycloak.protocol.oidc.mappers.OIDCIDTokenMapper;
+import org.keycloak.provider.ProviderConfigProperty;
+import org.keycloak.representations.IDToken;
+
+/** One lookup per token request. Nothing is persisted in a user or login session. */
+public final class SeaClaimsMapper extends AbstractOIDCProtocolMapper
+        implements OIDCAccessTokenMapper, OIDCIDTokenMapper {
+    private static final String ID = "hyperme-s3rch-sea-claims";
+    private static final String CLIENT = "s3rch-web";
+
+    @Override public String getId() { return ID; }
+    @Override public String getDisplayCategory() { return TOKEN_MAPPER_CATEGORY; }
+    @Override public String getDisplayType() { return "s3r.ch SEA claims"; }
+    @Override public String getHelpText() { return "Resolve current signing identity through ACL."; }
+    @Override public List<ProviderConfigProperty> getConfigProperties() { return List.of(); }
+
+    record Result(String issuer, String subject, Optional<SeaLookup.Keys> keys) {}
+
+    @Override
+    protected void setClaim(IDToken token, ProtocolMapperModel model, UserSessionModel login,
+                            KeycloakSession session, ClientSessionContext context) {
+        if (!CLIENT.equals(context.getClientSession().getClient().getClientId())
+                || !CLIENT.equals(token.getIssuedFor())
+                || !"controlplane".equals(session.getContext().getRealm().getName())) return;
+        String subject = login.getUser().getId();
+        String issuer = token.getIssuer();
+        if (subject == null || subject.isBlank() || issuer == null
+                || (token.getSubject() != null && !subject.equals(token.getSubject()))) return;
+        // KeycloakSession is request-scoped. Both tokens must use the same decision,
+        // including a refused lookup. A refresh creates a fresh request.
+        Result decision = session.getAttribute(ID, Result.class);
+        if (decision == null) {
+            decision = new Result(issuer, subject, SeaLookup.read(issuer, subject, System.getenv()));
+            session.setAttribute(ID, decision);
+        }
+        if (issuer.equals(decision.issuer()) && subject.equals(decision.subject())) {
+            apply(token.getOtherClaims(), decision.keys());
+        }
+    }
+
+    static void apply(Map<String, Object> claims, Optional<SeaLookup.Keys> keys) {
+        claims.remove("principal");
+        claims.remove("currentKey");
+        keys.ifPresent(pair -> {
+            claims.put("principal", pair.principal());
+            claims.put("currentKey", pair.currentKey());
+        });
+    }
+}

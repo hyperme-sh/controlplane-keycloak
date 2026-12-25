@@ -24,3 +24,32 @@ pages from the [operator catalog](https://github.com/FyberLabs/infra/pull/5286).
 It derives origins from that selection and leaves login disabled.
 See [the delivery order](https://github.com/hyperme-sh/docs/blob/main/architecture/delivery-shapes.md)
 and [the API index](https://github.com/hyperme-sh/spanopticon/issues/245).
+
+## SEA identity claims
+
+The `hyperme-s3rch-sea-claims` protocol mapper runs for ID and access tokens
+of `s3rch-web` in the `controlplane` realm. It uses the authenticated Keycloak
+user ID as the OIDC subject selector. It never derives a SEA key from a
+subject, wallet address, profile attribute or browser parameter. Any sign-in
+method that authenticates the same issuer account uses this lookup. A new
+wallet authenticator is a separate decision in #102.
+
+The operator supplies `S3RCH_OAUTH_ISSUER`, `S3RCH_SPANOPTICON_TENANT_ID`,
+`S3RCH_ACL_SOURCE_ID`, `S3RCH_ACL_ORIGIN` (the HTTPS edge origin) and
+`S3RCH_ACL_API_KEY` to Keycloak. Use a dedicated subject bound to the
+[ACL issuer projection](https://github.com/hyperme-sh/acl-service/pull/336)
+with the credential-source scope. Keep the key out of the realm and client.
+
+ACL checks the complete history and conditional head update through
+[Plane](https://github.com/hyperme-sh/plane/pull/60). The mapper requires
+the exact tenant, source, credential and evaluation second. It shares one
+decision within the token request and reads again on refresh. Missing
+configuration, lookup failure or an ineligible mapping leaves both claims
+absent. No login or recovery state is stored by the mapper.
+
+The existing interactive age and terms client list stays unchanged. Adding
+a product to that policy requires a separate decision by the identity owner.
+These claims convey signing identity only and grant no age or terms status.
+
+Each Keycloak process allows two simultaneous ACL lookups. Further requests
+skip the lookup and receive neither SEA claim while both slots are busy.
