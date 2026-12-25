@@ -1183,6 +1183,17 @@
           }
         },
         {
+          "name": "s3rch-sea-enrollment",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "s3rch-sea-enrollment",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        },
+        {
           "name": "s3rch-sea-claims",
           "protocol": "openid-connect",
           "protocolMapper": "hyperme-s3rch-sea-claims",
