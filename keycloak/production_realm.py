@@ -2,13 +2,17 @@
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from s3rch_web import PRODUCTION_ORIGINS, SIGN_IN_PATHS
 
 SITES = {
     "fyberlabs-web": {"fyberlabs.com", "www.fyberlabs.com"},
     "controlplane-frontend": {"hyperme.sh", "portal.hyperme.sh"},
-    "s3rch-web": {"s3r.ch"},
+    "s3rch-web": {"s3r.ch", "www.s3r.ch"},
     "windage-web": {"tennesseewindage.com", "www.tennesseewindage.com"},
 }
 
@@ -18,6 +22,10 @@ def validate_callback(client_id, value):
         character.isspace() or character in "*\\%?#" for character in value
     ):
         raise ValueError("Exact production callback required")
+    if client_id == "s3rch-web":
+        if value not in {origin + path for origin in PRODUCTION_ORIGINS for path in SIGN_IN_PATHS}:
+            raise ValueError("Exact production callback required")
+        return value
     url = urlsplit(value)
     if (url.scheme != "https" or url.netloc not in SITES[client_id]
             or not re.fullmatch(r"/[A-Za-z0-9._~!$&'()+,;=:@/-]+", url.path)
@@ -31,7 +39,13 @@ def render(callbacks):
         raise ValueError("All four production site callbacks are required")
     clients = []
     for client_id in sorted(SITES):
-        callback = validate_callback(client_id, callbacks[client_id])
+        value = callbacks[client_id]
+        if client_id == "s3rch-web" and isinstance(value, list):
+            redirects = [validate_callback(client_id, uri) for uri in value]
+            if not redirects or len(set(redirects)) != len(redirects):
+                raise ValueError("Exact production callbacks required")
+        else:
+            redirects = [validate_callback(client_id, value)]
         clients.append({
             "clientId": client_id,
             "protocol": "openid-connect",
@@ -44,9 +58,11 @@ def render(callbacks):
             "implicitFlowEnabled": False,
             "directAccessGrantsEnabled": False,
             "serviceAccountsEnabled": False,
-            "redirectUris": [callback],
+            "redirectUris": redirects,
             "attributes": {"pkce.code.challenge.method": "S256"},
         })
+        if client_id == "s3rch-web":
+            clients[-1]["webOrigins"] = sorted({"https://" + urlsplit(uri).netloc for uri in redirects})
     return {
         "realm": "controlplane",
         "enabled": True,

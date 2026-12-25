@@ -52,10 +52,13 @@ def login(transport, issuer, client, username, password):
     assert location.split('?')[0] == callback
     query = parse_qs(urlsplit(location).query)
     assert query['state'] == [state]
-    tokens = transport.post(issuer + '/protocol/openid-connect/token', data={
+    headers = {'Origin': 'https://canary.example.invalid'} if client == 's3rch-web' else {}
+    tokens = transport.post(issuer + '/protocol/openid-connect/token', headers=headers, data={
         'grant_type': 'authorization_code', 'client_id': client, 'redirect_uri': callback,
         'code': query['code'][0], 'code_verifier': verifier})
     tokens.raise_for_status()
+    if client == 's3rch-web':
+        assert tokens.headers['access-control-allow-origin'] == headers['Origin']
     return tokens.json()
 
 
@@ -77,7 +80,7 @@ def observe(transport, issuer, revision):
 def test_mapped_client_brands_otp_enrollment_on_the_retained_provider(provider):
     admin, transport, base, _ = provider
     name = 'otp-branding-' + uuid.uuid4().hex
-    callback = 'https://test.s3r.ch/api/identity/oauth/callback'
+    callback = 'https://test.s3r.ch/'
     issuer = base + '/realms/' + name
     username = 'otp-member'
     password = uuid.uuid4().hex + uuid.uuid4().hex
@@ -128,12 +131,15 @@ def test_declared_client_login_refresh_and_realm_patch_rollback(provider):
     render = runpy.run_path(str(ROOT / 'keycloak/production_realm.py'))['render']
     baseline = render({'fyberlabs-web': 'https://fyberlabs.com/auth/callback',
         'controlplane-frontend': 'https://portal.hyperme.sh/api/auth/callback/keycloak',
-        's3rch-web': 'https://s3r.ch/api/identity/oauth/callback',
+        's3rch-web': 'https://s3r.ch/',
         'windage-web': 'https://tennesseewindage.com/auth/callback'})
     baseline['realm'] = name
     for client in baseline['clients']:
         if client['clientId'] in clients:
             client['enabled'] = True
+            if client['clientId'] == 's3rch-web':
+                assert client['webOrigins'] == ['https://s3r.ch']
+                client['webOrigins'] = ['https://canary.example.invalid']
             client['redirectUris'] = ['https://canary.example.invalid/' + client['clientId']]
     baseline['users'] = [{'username': username, 'enabled': True, 'emailVerified': True,
         'email': username + '@example.invalid', 'firstName': 'Canary', 'lastName': 'Fixture',
@@ -196,7 +202,8 @@ def test_declared_client_login_refresh_and_realm_patch_rollback(provider):
         C['continuity'](initial, current, issuer=issuer, baseline_revision=BASELINE,
                         candidate_revision=CANDIDATE, now=time.time(), max_age=300)
         for client in clients:
-            tokens = transport.post(issuer + '/protocol/openid-connect/token', data={
+            headers = {'Origin': 'https://canary.example.invalid'} if client == 's3rch-web' else {}
+    tokens = transport.post(issuer + '/protocol/openid-connect/token', headers=headers, data={
                 'grant_type': 'refresh_token', 'client_id': client,
                 'refresh_token': sessions[client]['refresh_token']}).raise_for_status().json()
             C['session_continuity'](original[client], claims(transport, issuer, tokens['access_token']),

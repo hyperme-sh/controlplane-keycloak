@@ -120,7 +120,7 @@ def test_production_declaration_requires_binding_then_qualifies_unchanged():
     render = runpy.run_path(str(root / 'keycloak/production_realm.py'))['render']
     callbacks = {'fyberlabs-web': 'https://fyberlabs.com/auth/callback',
                  'controlplane-frontend': 'https://portal.hyperme.sh/api/auth/callback/keycloak',
-                 's3rch-web': 'https://s3r.ch/api/identity/oauth/callback',
+                 's3rch-web': 'https://s3r.ch/',
                  'windage-web': 'https://tennesseewindage.com/auth/callback'}
     declared = render(callbacks)
     names = ['controlplane-frontend', 's3rch-web']

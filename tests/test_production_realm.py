@@ -9,7 +9,7 @@ render = runpy.run_path(str(Path(__file__).resolve().parents[1] /
 CALLBACKS = {
     "fyberlabs-web": "https://fyberlabs.com/auth/callback",
     "controlplane-frontend": "https://portal.hyperme.sh/api/auth/callback/keycloak",
-    "s3rch-web": "https://s3r.ch/api/identity/oauth/callback",
+    "s3rch-web": "https://s3r.ch/",
     "windage-web": "https://tennesseewindage.com/auth/callback",
 }
 
@@ -34,9 +34,20 @@ def test_production_import_leaves_login_disabled():
 @pytest.mark.parametrize("callback", [
     "https://test.s3r.ch/auth/callback", "http://s3r.ch/auth/callback",
     "https://s3r.ch/auth/\x00callback", "https://s3r.ch/auth/<callback>",
+    "https://s3r.ch/api/identity/oauth/callback", "https://s3r.ch/feed/",
     "https://s3r.ch/*", "https://s3r.ch:443/auth/callback",
     "https://s3r.ch@foreign.example/auth/callback", "https://s3r.ch/auth/../callback",
 ])
 def test_production_import_refuses_noncanonical_callbacks(callback):
     with pytest.raises(ValueError, match="Exact production callback"):
         render(CALLBACKS | {"s3rch-web": callback})
+
+
+def test_production_static_pages_use_only_configured_origins():
+    pages = ["https://s3r.ch/", "https://www.s3r.ch/feed"]
+    realm = render(CALLBACKS | {"s3rch-web": pages})
+    client = next(c for c in realm["clients"] if c["clientId"] == "s3rch-web")
+    assert client["redirectUris"] == pages
+    assert client["webOrigins"] == ["https://s3r.ch", "https://www.s3r.ch"]
+    with pytest.raises(ValueError):
+        render(CALLBACKS | {"s3rch-web": pages + ["https://test.s3r.ch/"]})

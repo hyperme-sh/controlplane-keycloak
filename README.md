@@ -320,9 +320,8 @@ domain, GitHub login and org). Spanopticon keeps the enterprise binding.
 `account_type=service` is how automation passes the age check; a person
 cannot get that value by choosing a username.
 
-`s3rch-web` is the OAuth client for s3r.ch
-(`/api/identity/oauth/callback` on `s3r.ch`, `www.s3r.ch`, `test.s3r.ch`, and
-local Next.js). The renter and host portal uses `controlplane-frontend`.
+`s3rch-web` uses browser S256 PKCE. Its [static sign-in contract](docs/features/s3rch-web.md)
+lists the exact origins and pages. The renter and host portal uses `controlplane-frontend`.
 
 ## Develop and test
 
