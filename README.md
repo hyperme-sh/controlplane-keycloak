@@ -522,3 +522,5 @@ same secret file for `--signup-binding`. The owner obtains a new client-credenti
 for each invocation and refuses refresh tokens, overlong bearer lifetimes and
 an unexpected issuer. The separate `--prepare` invocation uses the existing owner
 administrator token file.
+
+Use the Keycloak 26.8.4 OCI index for the matching startup provider.
