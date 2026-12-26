@@ -72,6 +72,9 @@ public final class SeaClaimsMapper extends AbstractOIDCProtocolMapper
         if (configured == null || configured.isBlank()) return;
         var enabled = List.of(configured.strip().split("\\s+"));
         boolean testIssuer = "https://auth.test.hyperme.sh/realms/controlplane".equals(access.getIssuer());
+        if (testIssuer && enabled.equals(List.of("s3rch:test-fixtures"))) {
+            enabled = TEST_SCOPES.stream().sorted().toList();
+        }
         for (String scope : enabled) {
             if (!BROWSER_SCOPES.contains(scope) && !(testIssuer && TEST_SCOPES.contains(scope))) return;
         }

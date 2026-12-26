@@ -92,3 +92,7 @@ remove and inbox, social account, consent, post and revoke, and both
 payments sandbox operations. These permissions are available only on the
 enrolled browser access token. The signed webhook sender stays private.
 Unknown entries invalidate the configured grant. No production scope is added.
+
+The TEST operator can select the exact fixture set as a group with
+`S3RCH_BROWSER_SCOPES=s3rch:test-fixtures`. The issuer never emits the group
+name as a token permission and rejects the group on other issuers.

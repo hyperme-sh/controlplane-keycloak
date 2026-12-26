@@ -137,6 +137,8 @@ class SeaClaimsMapperTest {
         var access = new org.keycloak.representations.AccessToken();
         access.setScope("openid");
         String scopes = "room-webhooks:subscribe social:account social:post payments:sandbox:intent";
+        SeaClaimsMapper.grantBrowserScopes(access, "s3rch:test-fixtures");
+        assertEquals("openid", access.getScope());
         access.issuer("https://auth.hyperme.sh/realms/controlplane");
         SeaClaimsMapper.grantBrowserScopes(access, scopes);
         assertEquals("openid", access.getScope());
@@ -145,6 +147,10 @@ class SeaClaimsMapperTest {
         assertEquals("openid", access.getScope());
         SeaClaimsMapper.grantBrowserScopes(access, scopes);
         assertEquals("openid " + scopes, access.getScope());
+        SeaClaimsMapper.grantBrowserScopes(access, "s3rch:test-fixtures");
+        assertTrue(access.getScope().contains("social:revoke"));
+        assertFalse(access.getScope().contains("room-webhooks:receive"));
+        assertFalse(access.getScope().contains("s3rch:test-fixtures"));
     }
 
     @Test void browserScopesAreExplicitAndCannotIncludeServicePermissions() {
