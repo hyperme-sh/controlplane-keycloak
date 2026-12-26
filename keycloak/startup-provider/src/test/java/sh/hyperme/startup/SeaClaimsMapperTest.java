@@ -133,6 +133,20 @@ class SeaClaimsMapperTest {
         }
     }
 
+    @Test void fixtureScopesRequireTheExactTestIssuer() {
+        var access = new org.keycloak.representations.AccessToken();
+        access.setScope("openid");
+        String scopes = "room-webhooks:subscribe social:account social:post payments:sandbox:intent";
+        access.issuer("https://auth.hyperme.sh/realms/controlplane");
+        SeaClaimsMapper.grantBrowserScopes(access, scopes);
+        assertEquals("openid", access.getScope());
+        access.issuer("https://auth.test.hyperme.sh/realms/controlplane");
+        SeaClaimsMapper.grantBrowserScopes(access, "social:post room-webhooks:receive");
+        assertEquals("openid", access.getScope());
+        SeaClaimsMapper.grantBrowserScopes(access, scopes);
+        assertEquals("openid " + scopes, access.getScope());
+    }
+
     @Test void browserScopesAreExplicitAndCannotIncludeServicePermissions() {
         var access = new org.keycloak.representations.AccessToken();
         access.setScope("openid");
