@@ -80,3 +80,7 @@ can prove key possession to [Auth](https://github.com/hyperme-sh/auth-service/pu
 before it has a SEA mapping. This mapper adds no scopes, roles, ID token
 claims or general browser API access. The existing SEA and API scope
 decisions remain independent. See [HM-007](https://github.com/hyperme-sh/docs/blob/main/planning/roadmap.md).
+
+The production bootstrap also declares the access-only enrollment audience.
+Import still leaves the client disabled. The owner must reconcile the mapper
+on an existing realm before enabling production browser verification.

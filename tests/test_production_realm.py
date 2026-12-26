@@ -51,3 +51,15 @@ def test_production_static_pages_use_only_configured_origins():
     assert client["webOrigins"] == ["https://s3r.ch", "https://www.s3r.ch"]
     with pytest.raises(ValueError):
         render(CALLBACKS | {"s3rch-web": pages + ["https://test.s3r.ch/"]})
+
+
+def test_production_enrollment_audience_is_access_only():
+    realm = render(CALLBACKS)
+    client = next(c for c in realm["clients"] if c["clientId"] == "s3rch-web")
+    audience, = [m for m in client["protocolMappers"] if m["protocolMapper"] == "oidc-audience-mapper"]
+    assert audience["config"] == {
+        "included.custom.audience": "s3rch-sea-enrollment",
+        "id.token.claim": "false",
+        "access.token.claim": "true",
+    }
+    assert not client["enabled"]
