@@ -84,3 +84,15 @@ decisions remain independent. See [HM-007](https://github.com/hyperme-sh/docs/bl
 The production bootstrap also declares the access-only enrollment audience.
 Import still leaves the client disabled. The owner must reconcile the mapper
 on an existing realm before enabling production browser verification.
+
+### TEST fixture permissions
+
+The exact TEST realm issuer can opt in to room-webhooks subscribe, list,
+remove and inbox, social account, consent, post and revoke, and both
+payments sandbox operations. These permissions are available only on the
+enrolled browser access token. The signed webhook sender stays private.
+Unknown entries invalidate the configured grant. No production scope is added.
+
+The TEST operator can select the exact fixture set as a group with
+`S3RCH_BROWSER_SCOPES=s3rch:test-fixtures`. The issuer never emits the group
+name as a token permission and rejects the group on other issuers.
