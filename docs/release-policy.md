@@ -1,6 +1,6 @@
 # Release compatibility
 
-CI checks the version declared in `pyproject.toml` against the pre-0.24 range on pull requests, main updates and tag pushes.
+CI checks the version declared in `pyproject.toml` for MAJOR.MINOR.PATCH syntax on pull requests, main updates and tag pushes.
 Patch versions advance independently and preserve the accepted package contract.
 
 Use the immutable version tag to identify a release and the whole-artifact digest
