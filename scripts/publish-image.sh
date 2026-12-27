@@ -2,32 +2,29 @@
 set -euo pipefail
 : "${ACR_NAME:?}"
 [[ "$ACR_NAME" =~ ^[a-z0-9]{5,50}$ ]]
-registry="$ACR_NAME"
-acr="$registry.azurecr.io/controlplane-keycloak"
+acr="$ACR_NAME.azurecr.io/controlplane-keycloak"
 ghcr=ghcr.io/hyperme-sh/controlplane-keycloak
-current_main() {
-  test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
-}
-digest() {
-  docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -er .digest
-}
-head_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-if [[ "$head_sha" != "$GITHUB_SHA" ]]; then echo "Superseded main build"; exit 0; fi
+
 printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-az acr login --name "$registry" --only-show-errors
-tag=$(python3 scripts/image.py next-acr)
-tag=$(bash scripts/check-ghcr-tag.sh "${ghcr#ghcr.io/}" "$tag")
-docker tag "keycloak-build:$GITHUB_SHA" "$acr:$tag"
-docker push "$acr:$tag"
-sha=$(digest "$acr:$tag")
-az acr repository update -n "$registry" --image "controlplane-keycloak:$tag" \
-  --write-enabled false --delete-enabled false -o none
-copy_image() {
-  docker buildx imagetools create --prefer-index=false -t "$1" "$acr@$sha"
-  test "$(digest "$1")" = "$sha"
+az acr login --name "$ACR_NAME" --only-show-errors
+plan=$(gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" \
+  --jq '.[] | [.name,.commit.sha] | @tsv' | python3 scripts/image.py plan)
+read -r tag mode acr_status <<< "$plan"
+candidate=$(bash scripts/check-ghcr-tag.sh "${ghcr#ghcr.io/}" "$tag" "$mode")
+if [[ "$mode" == new ]]; then
+  tag=$candidate
+fi
+
+push_image() {
+  docker tag "keycloak-build:$GITHUB_SHA" "$1"
+  docker push "$1"
 }
-copy_image "$ghcr:$tag"
-printf '%s %s %s\n' "$GITHUB_SHA" "$tag" "$sha" >> "$GITHUB_STEP_SUMMARY"
-current_main
-copy_image "$ghcr:latest"
-copy_image "$acr:latest"
+if [[ "$acr_status" == missing ]]; then push_image "$acr:$tag"; fi
+if [[ "$candidate" != present ]]; then push_image "$ghcr:$tag"; fi
+head_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+if [[ "$head_sha" == "$GITHUB_SHA" ]]; then
+  push_image "$ghcr:latest"
+  push_image "$acr:latest"
+fi
+printf 'Published %s as %s in GHCR and ACR\n' "$GITHUB_SHA" "$tag" >> "$GITHUB_STEP_SUMMARY"
+printf 'version=%s\n' "$tag" >> "$GITHUB_OUTPUT"

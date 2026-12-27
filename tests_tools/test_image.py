@@ -63,3 +63,12 @@ def test_first_acr_push_and_existing_inventory(monkeypatch):
     result.stdout = ""
     with pytest.raises(ValueError):
         image.acr_tags()
+
+
+def test_git_and_registry_allocation(monkeypatch):
+    monkeypatch.setattr(image, "upstream", lambda: "example:2.3.4@sha256:fixture")
+    tags = [("v2.3.7", "old"), ("v2.3.10", "current"), ("test-x", "new")]
+    assert image.publication_plan(tags, ["v2.3.8"], "new") == ("v2.3.11", "new", "missing")
+    assert image.publication_plan(tags, ["v2.3.12"], "new") == ("v2.3.13", "new", "missing")
+    assert image.publication_plan(tags, [], "current") == ("v2.3.10", "retry", "missing")
+    assert image.publication_plan(tags, ["v2.3.10"], "current") == ("v2.3.10", "retry", "present")

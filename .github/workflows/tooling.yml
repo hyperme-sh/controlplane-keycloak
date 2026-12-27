@@ -38,6 +38,11 @@ jobs:
         run: |
           ruby -ryaml -e '
             job = YAML.load_file(".github/workflows/tooling.yml").fetch("jobs").fetch("publish")
+            tag = YAML.load_file(".github/workflows/tooling.yml").fetch("jobs").fetch("tag")
+            abort unless job.fetch("permissions").fetch("contents") == "read"
+            abort unless tag.fetch("runs-on") == job.fetch("runs-on")
+            abort unless tag.fetch("permissions") == {"contents" => "write"}
+            abort if tag.key?("environment") || tag.fetch("steps").any? { |step| step.key?("uses") }
             abort unless job.fetch("environment") == "keycloak-azure-release"
             abort unless job.fetch("if").include?("refs/heads/main")
           '
@@ -87,6 +92,8 @@ jobs:
 
   publish:
     needs: package
+    outputs:
+      version: ${{ steps.tags.outputs.version }}
     environment: keycloak-azure-release
     if: github.repository == 'hyperme-sh/controlplane-keycloak' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
@@ -94,6 +101,7 @@ jobs:
     concurrency:
       group: publish-keycloak
       cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       packages: write
@@ -117,6 +125,7 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           allow-no-subscriptions: true
       - name: Publish immutable patch and refresh latest in both registries
+        id: tags
         env:
           GH_TOKEN: ${{ github.token }}
           ACR_NAME: ${{ vars.ACR_NAME }}
@@ -127,3 +136,26 @@ jobs:
           for directory in "${DOCKER_CONFIG:-}" "${AZURE_CONFIG_DIR:-}"; do
             case "$directory" in "$RUNNER_TEMP"/keycloak-auth.????????) rm -rf -- "$directory";; esac
           done
+
+  tag:
+    needs: publish
+    if: github.repository == 'hyperme-sh/controlplane-keycloak' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
+    permissions:
+      contents: write
+    steps:
+      - name: Record the published version in Git
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$ ]]
+          refs="repos/$GITHUB_REPOSITORY/git/refs"
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$VERSION" \
+            --jq ".[] | select(.ref == \"refs/tags/$VERSION\") | .object.sha")
+          if [[ -z "$existing" ]]; then
+            gh api --method POST "$refs" -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA" --silent
+          else
+            [[ "$existing" == "$GITHUB_SHA" ]]
+          fi
