@@ -1,7 +1,6 @@
 # Release compatibility
 
-This component's declared release line is **0.1**. Owner CI checks
-the tracked version policy on pull requests, main updates and tag pushes.
+CI checks the version declared in `pyproject.toml` against the pre-0.24 range on pull requests, main updates and tag pushes.
 Patch versions advance independently and preserve the accepted package contract.
 
 Use the immutable version tag to identify a release and the whole-artifact digest
