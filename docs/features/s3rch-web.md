@@ -31,8 +31,27 @@ The `hyperme-s3rch-sea-claims` protocol mapper runs for ID and access tokens
 of `s3rch-web` in the `controlplane` realm. It uses the authenticated Keycloak
 user ID as the OIDC subject selector. It never derives a SEA key from a
 subject, wallet address, profile attribute or browser parameter. Any sign-in
-method that authenticates the same issuer account uses this lookup. A new
-wallet authenticator is a separate decision in #102.
+method that authenticates the same issuer account uses this lookup. The wallet flow below has its own issuer subject.
+
+## Sign in with Ethereum
+
+In TEST, set `S3RCH_SIWE_ENABLED=true` and enable Keycloak's experimental
+`transient-users` feature. The standard login form for the registered PKCE
+client offers **Sign in with Ethereum** to browsers with an injected wallet.
+The wallet must use Ethereum mainnet and support personal signing with an
+externally owned account. No transaction, RPC or contract wallet is involved.
+
+Keycloak creates the [SIWE message](https://eips.ethereum.org/EIPS/eip-4361)
+using its configured HTTPS issuer, the checksummed address, chain 1 and
+a random nonce. The 120-second challenge belongs to one authentication tab.
+The issuer atomically consumes it and verifies the signature with Web3j.
+
+A transient user has no local profile to populate. The issuer sets the OIDC
+subject to `siwe-` plus the lowercase SHA-256 hex of the UTF-8 string
+`s3rch-web/siwe/1/<checksummed address>`. The existing SEA enrollment and
+ACL lookup use this subject on first login, subsequent logins and refresh.
+Wallet sign-in never links an account. Linking requires a separate explicit
+user request. No wallet key, recovery material or link table is stored.
 
 The operator supplies `S3RCH_OAUTH_ISSUER`, `S3RCH_SPANOPTICON_TENANT_ID`,
 `S3RCH_ACL_SOURCE_ID`, `S3RCH_ACL_ORIGIN` (the HTTPS edge origin) and
