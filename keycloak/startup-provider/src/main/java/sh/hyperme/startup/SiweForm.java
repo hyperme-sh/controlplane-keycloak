@@ -51,6 +51,12 @@ final class SiweForm extends UsernamePasswordForm {
         }
     }
 
+    static boolean sameOrigin(String issuer, String origin, String site) {
+        // The default Keycloak no-referrer policy can serialize a form's Origin as null.
+        return issuer != null && (issuer.equals(origin)
+                || ("null".equals(origin) && "same-origin".equals(site)));
+    }
+
     @Override
     public void action(AuthenticationFlowContext context) {
         var data = context.getHttpRequest().getDecodedFormParameters();
@@ -59,7 +65,8 @@ final class SiweForm extends UsernamePasswordForm {
             return;
         }
         String origin = origin(context);
-        if (origin == null || !origin.equals(context.getHttpRequest().getHttpHeaders().getHeaderString("Origin"))) {
+        var headers = context.getHttpRequest().getHttpHeaders();
+        if (!sameOrigin(origin, headers.getHeaderString("Origin"), headers.getHeaderString("Sec-Fetch-Site"))) {
             context.failure(AuthenticationFlowError.INVALID_CLIENT_SESSION);
             return;
         }

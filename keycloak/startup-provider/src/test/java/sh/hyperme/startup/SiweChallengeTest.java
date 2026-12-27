@@ -36,9 +36,32 @@ class SiweChallengeTest {
         assertNull(SiweChallenge.consume(store, issue().nonce(), SITE, "tab", NOW.plusSeconds(120)));
     }
 
+    @Test void malformedCachedTimeCannotAuthenticate() {
+        var challenge = issue();
+        items.replaceAll((key, value) -> Map.of("origin", SITE, "tab", "tab", "issued", "invalid"));
+        assertNull(SiweChallenge.consume(store, challenge.nonce(), SITE, "tab", NOW));
+    }
+
+    @Test void formPostsRequireSameOriginEvenWithNoReferrer() {
+        assertTrue(SiweForm.sameOrigin(SITE, SITE, null));
+        assertTrue(SiweForm.sameOrigin(SITE, "null", "same-origin"));
+        assertFalse(SiweForm.sameOrigin(SITE, "null", "cross-site"));
+        assertFalse(SiweForm.sameOrigin(SITE, "null", null));
+        assertFalse(SiweForm.sameOrigin(SITE, "https://other.invalid", "same-site"));
+        assertFalse(SiweForm.sameOrigin(null, "null", "same-origin"));
+    }
+
     @Test void refusesOtherOriginsAndTabs() {
         assertNull(SiweChallenge.consume(store, issue().nonce(), "https://other.invalid", "tab", NOW));
         assertNull(SiweChallenge.consume(store, issue().nonce(), SITE, "other", NOW));
+    }
+
+    @Test void subjectRequiresTheWalletSessionNoteAndMatchingTransientUser() {
+        String wallet = issue().subject();
+        assertEquals(wallet, SeaClaimsMapper.checkedSubject(true, wallet, wallet));
+        assertNull(SeaClaimsMapper.checkedSubject(false, wallet, null));
+        assertThrows(IllegalStateException.class, () -> SeaClaimsMapper.checkedSubject(true, "other", wallet));
+        assertThrows(IllegalStateException.class, () -> SeaClaimsMapper.checkedSubject(false, wallet, wallet));
     }
 
     @Test void onlyTheWalletDeterminesItsOwnIssuerSubject() {

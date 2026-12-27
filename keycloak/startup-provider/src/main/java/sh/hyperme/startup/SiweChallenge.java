@@ -28,7 +28,12 @@ record SiweChallenge(String origin, String address, String nonce, Instant issued
         // Atomic across nodes, including concurrent submissions from duplicate tabs.
         var entry = store.remove(PREFIX + nonce);
         if (entry == null || !origin.equals(entry.get("origin")) || !tab.equals(entry.get("tab"))) return null;
-        Instant issued = Instant.ofEpochSecond(Long.parseLong(entry.get("issued")));
+        Instant issued;
+        try {
+            issued = Instant.ofEpochSecond(Long.parseLong(entry.get("issued")));
+        } catch (NumberFormatException | java.time.DateTimeException invalid) {
+            return null;
+        }
         return SiweProof.fresh(issued, now) ? new SiweChallenge(origin, entry.get("address"), nonce, issued) : null;
     }
 

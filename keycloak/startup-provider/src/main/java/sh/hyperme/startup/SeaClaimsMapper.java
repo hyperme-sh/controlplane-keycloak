@@ -13,12 +13,14 @@ import org.keycloak.models.UserSessionModel;
 import org.keycloak.protocol.oidc.mappers.AbstractOIDCProtocolMapper;
 import org.keycloak.protocol.oidc.mappers.OIDCAccessTokenMapper;
 import org.keycloak.protocol.oidc.mappers.OIDCIDTokenMapper;
+import org.keycloak.protocol.oidc.mappers.UserInfoTokenMapper;
+import org.keycloak.models.light.LightweightUserAdapter;
 import org.keycloak.provider.ProviderConfigProperty;
 import org.keycloak.representations.IDToken;
 
 /** One lookup per token request. Nothing is persisted in a user or login session. */
 public final class SeaClaimsMapper extends AbstractOIDCProtocolMapper
-        implements OIDCAccessTokenMapper, OIDCIDTokenMapper {
+        implements OIDCAccessTokenMapper, OIDCIDTokenMapper, UserInfoTokenMapper {
     private static final String ID = "hyperme-s3rch-sea-claims";
     private static final String CLIENT = "s3rch-web";
 
@@ -44,6 +46,32 @@ public final class SeaClaimsMapper extends AbstractOIDCProtocolMapper
 
     record Result(String issuer, String subject, Optional<SeaLookup.Keys> keys) {}
 
+    static String checkedSubject(boolean transientUser, String username, String note) {
+        if (note == null) return null;
+        if (!transientUser || !note.equals(username) || !note.matches("siwe-[0-9a-f]{64}")) {
+            throw new IllegalStateException("Inconsistent wallet session");
+        }
+        return note;
+    }
+
+    private static String walletSubject(UserSessionModel login) {
+        var user = login.getUser();
+        return checkedSubject(LightweightUserAdapter.isLightweightUser(user), user.getUsername(),
+                login.getNote(SiweForm.SUBJECT));
+    }
+
+    @Override
+    public AccessToken transformUserInfoToken(AccessToken info, ProtocolMapperModel model, KeycloakSession session,
+                                              UserSessionModel login, ClientSessionContext context) {
+        // UserInfo always needs the OIDC subject. SEA keys and scopes remain token-only.
+        if (login != null && CLIENT.equals(context.getClientSession().getClient().getClientId())
+                && "controlplane".equals(session.getContext().getRealm().getName())) {
+            String wallet = walletSubject(login);
+            if (wallet != null) info.subject(wallet);
+        }
+        return info;
+    }
+
     @Override
     protected void setClaim(IDToken token, ProtocolMapperModel model, UserSessionModel login,
                             KeycloakSession session, ClientSessionContext context) {
@@ -54,16 +82,10 @@ public final class SeaClaimsMapper extends AbstractOIDCProtocolMapper
         String issuer = token.getIssuer();
         if (subject == null || subject.isBlank() || issuer == null
                 || (token.getSubject() != null && !subject.equals(token.getSubject()))) return;
-        if (org.keycloak.models.light.LightweightUserAdapter.isLightweightUser(login.getUser())) {
-            String wallet = login.getNote(SiweForm.SUBJECT);
-            if (wallet != null) {
-                if (!wallet.equals(login.getUser().getUsername()) || !wallet.matches("siwe-[0-9a-f]{64}")) {
-                    throw new IllegalStateException("Inconsistent wallet session");
-                }
-                // The lightweight ID belongs to this session. ACL uses the stable OIDC subject.
-                token.subject(wallet);
-                subject = wallet;
-            }
+        String wallet = walletSubject(login);
+        if (wallet != null) {
+            token.subject(wallet);
+            subject = wallet;
         }
         // KeycloakSession is request-scoped. Both tokens must use the same decision,
         // including a refused lookup. A refresh creates a fresh request.
