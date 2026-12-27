@@ -94,8 +94,9 @@ jobs:
     concurrency:
       group: publish-keycloak
       cancel-in-progress: false
+      queue: max
     permissions:
-      contents: read
+      contents: write
       packages: write
       id-token: write
     steps:

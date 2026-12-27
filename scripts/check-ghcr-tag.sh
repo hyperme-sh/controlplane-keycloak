@@ -19,6 +19,10 @@ for ((attempt=0; attempt<100; attempt++)); do
       --output "$response" --write-out '%{http_code}' \
       "https://ghcr.io/v2/$repository/manifests/$tag")
   [[ "$status" == 200 ]] || break
+  if [[ "${3:-}" == retry ]]; then
+    echo present
+    exit 0
+  fi
   patch=${tag##*.}
   tag="${tag%.*}.$((10#$patch + 1))"
 done

@@ -31,6 +31,15 @@ def next_tag(tags):
     return f"v{major}.{minor}.{patch + 1}"
 
 
+def publication_plan(tags, registry_tags, commit):
+    versions = {tag: sha for tag, sha in tags if re.fullmatch("v" + SEMVER, tag)}
+    existing = [tag for tag, sha in versions.items() if sha == commit]
+    if existing:
+        tag = max(existing, key=lambda t: tuple(map(int, t[1:].split("."))))
+        return tag, "retry", "present" if tag in registry_tags else "missing"
+    return next_tag([*registry_tags, *versions]), "new", "missing"
+
+
 def acr_tags():
     registry = os.environ.get("ACR_NAME", "")
     if not re.fullmatch("[a-z0-9]{5,50}", registry):
@@ -54,11 +63,14 @@ def acr_tags():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["next-acr"]:
+    if sys.argv[1:] == ["plan"]:
+        tags = [line.rstrip().split("\t") for line in sys.stdin]
+        print(*publication_plan(tags, acr_tags(), os.environ["GITHUB_SHA"]))
+    elif sys.argv[1:] == ["next-acr"]:
         print(next_tag(acr_tags()))
     elif sys.argv[1:] == ["next"]:
         print(next_tag(json.load(sys.stdin)))
     elif len(sys.argv) == 1:
         print(upstream())
     else:
-        raise SystemExit("Usage: image.py [next|next-acr]")
+        raise SystemExit("Usage: image.py [plan|next|next-acr]")
