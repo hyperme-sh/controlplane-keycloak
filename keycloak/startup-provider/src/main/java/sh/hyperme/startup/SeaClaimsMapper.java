@@ -54,6 +54,17 @@ public final class SeaClaimsMapper extends AbstractOIDCProtocolMapper
         String issuer = token.getIssuer();
         if (subject == null || subject.isBlank() || issuer == null
                 || (token.getSubject() != null && !subject.equals(token.getSubject()))) return;
+        if (org.keycloak.models.light.LightweightUserAdapter.isLightweightUser(login.getUser())) {
+            String wallet = login.getNote(SiweForm.SUBJECT);
+            if (wallet != null) {
+                if (!wallet.equals(login.getUser().getUsername()) || !wallet.matches("siwe-[0-9a-f]{64}")) {
+                    throw new IllegalStateException("Inconsistent wallet session");
+                }
+                // The lightweight ID belongs to this session. ACL uses the stable OIDC subject.
+                token.subject(wallet);
+                subject = wallet;
+            }
+        }
         // KeycloakSession is request-scoped. Both tokens must use the same decision,
         // including a refused lookup. A refresh creates a fresh request.
         Result decision = session.getAttribute(ID, Result.class);
