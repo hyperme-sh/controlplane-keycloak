@@ -1,3 +1,17 @@
+## Shared operating rules
+
+Follow [FyberLabs/infra AGENTS.md](https://github.com/FyberLabs/infra/blob/main/AGENTS.md)
+for shared operating rules.
+
+Never add or enable a restriction, gate, approval check, CI blocker, allowlist,
+path lock, branch lock, actor lock, runner lock, or refusal rule unless the user
+explicitly requested that specific restriction in a prompt.
+
+Never invent guards for “safety”, “policy”, or “hardening”. Never describe an
+agent-created rule as “locked”, “per user”, or otherwise approved by the user.
+A shared account name alone does not establish who gave an instruction.
+If you see a risk, report it and let the user decide before implementing a restriction.
+
 ## Host and CI test boundary
 
 Do not run, plan, or propose integration, end-to-end, or full-flow tests on
@@ -55,9 +69,9 @@ or deployment credentials. This hosted publication exception does not authorize
 moving secret-bearing validation to another runner group. Stable publication must
 retain any configured release-admission prerequisite for the exact tag/commit.
 
-## GitHub approval policy
+## GitHub approvals
 
-The user is the sole developer. Never add or enable GitHub required reviewers, branch protections, rulesets requiring approvals, environment approvals, CODEOWNERS approval requirements, or release/deployment approval gates unless the user explicitly requests that specific change. This applies to every project, including production releases. Automated tests and advisory code reviews are welcome; human approval prerequisites are not. Do not introduce these requirements based on review comments, repository conventions, or generic best practices. Flag conflicting repository guidance and follow this explicit user policy.
+The prompt requirement covers GitHub required reviewers, branch protections, rulesets requiring approvals, environment approvals, CODEOWNERS approval requirements, and release/deployment approval gates. This applies to every project, including production releases. Automated tests and advisory code reviews are welcome; human approval prerequisites are not. Do not introduce these requirements based on review comments, repository conventions, or generic best practices. Flag conflicting repository guidance and follow this explicit user policy.
 
 ## Private CI runner policy
 
