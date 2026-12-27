@@ -20,9 +20,11 @@ push to main, the serialized publisher loads that build and publishes to
 highest existing Git or ACR vX.Y.Z tag, using the upstream version as a floor. Image
 patches can advance independently of upstream. If GHCR already has the candidate,
 the publisher advances one patch at a time until GHCR confirms the tag is absent.
-It stops on ambiguous responses or after 100 occupied candidates. The publisher creates the
-matching Git tag before pushing the image. On retry, it reuses the tag for that
-commit and fills only missing versions. Both registries get the local build.
+It stops on ambiguous responses or after 100 occupied candidates. A separate job creates the
+matching Git tag after the image pushes. It runs without a checkout or Azure
+credentials. Retry a failed Git write by rerunning that job. A full retry
+reuses an existing commit tag and fills only missing versions. A partial
+registry push before Git tagging can consume a patch. Both registries get the local build.
 Only the current main revision advances both `latest` tags.
 TEST follows latest. Production promotion is separate.
 

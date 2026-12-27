@@ -13,8 +13,6 @@ read -r tag mode acr_status <<< "$plan"
 candidate=$(bash scripts/check-ghcr-tag.sh "${ghcr#ghcr.io/}" "$tag" "$mode")
 if [[ "$mode" == new ]]; then
   tag=$candidate
-  gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-    -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" --silent
 fi
 
 push_image() {
@@ -29,3 +27,4 @@ if [[ "$head_sha" == "$GITHUB_SHA" ]]; then
   push_image "$acr:latest"
 fi
 printf 'Published %s as %s in GHCR and ACR\n' "$GITHUB_SHA" "$tag" >> "$GITHUB_STEP_SUMMARY"
+printf 'version=%s\n' "$tag" >> "$GITHUB_OUTPUT"
