@@ -26,11 +26,8 @@ issues.
 
 ## Version, tag and release authority
 
-The owner has not authorized the services' 0.24.0 release. Service packages
-retain their recorded pre-0.24.0 versions. Host and visor have a separate release
-cycle. No agent may advance package versions or release lines without the
-owner's explicit authorization for that exact change. CI failures, compatibility
-rules, review comments, merges and requests to continue do not grant authority.
+Coordinate the move to 0.24 once
+v0 is stable in production, then aim to align service major and minor versions.
 
 Never create, change, move or delete version tags, or create, publish, promote,
 replace or delete releases, without explicit owner approval for that specific
