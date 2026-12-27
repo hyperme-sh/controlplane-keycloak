@@ -70,7 +70,7 @@ the tenant or expands that selection.
 - `turn:allocate` authorizes a short-lived relay allocation.
 
 The issuer does not delegate credential-source access, private vault storage,
-replay consumption, TEST actions or administrative access. Each resource owner
+replay consumption or administrative access. Each resource owner
 checks current authorization. See the [edge contract](https://github.com/hyperme-sh/controlplane-edge/pull/146).
 
 ## Enrollment audience
@@ -88,8 +88,10 @@ on an existing realm before enabling production browser verification.
 ### TEST fixture permissions
 
 The exact TEST realm issuer can opt in to room-webhooks subscribe, list,
-remove and inbox, social account, consent, post and revoke, and both
-payments sandbox operations. These permissions are available only on the
+remove and inbox, social account, consent, post and revoke, both payments
+sandbox operations and [browser attestation](https://github.com/hyperme-sh/oracles/blob/main/docs/features/browser-attestation.md).
+The `oracles:attest` scope allows a public observation through Edge, which
+binds the tenant. These permissions are available only on the
 enrolled browser access token. The signed webhook sender stays private.
 Unknown entries invalidate the configured grant. No production scope is added.
 

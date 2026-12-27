@@ -23,6 +23,7 @@ public final class SeaClaimsMapper extends AbstractOIDCProtocolMapper
     private static final String CLIENT = "s3rch-web";
 
     private static final Set<String> TEST_SCOPES = Set.of(
+            "oracles:attest",
             "room-webhooks:subscribe", "room-webhooks:list", "room-webhooks:remove", "room-webhooks:inbox",
             "social:consent", "social:post", "social:revoke", "social:account",
             "payments:sandbox:intent", "payments:sandbox:receipt");

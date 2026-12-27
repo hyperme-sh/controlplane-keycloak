@@ -133,6 +133,22 @@ class SeaClaimsMapperTest {
         }
     }
 
+    @Test void attestationIsRestrictedToTheTestIssuer() {
+        var access = new org.keycloak.representations.AccessToken();
+        access.setScope("openid");
+        access.issuer("https://auth.hyperme.sh/realms/controlplane");
+        for (String grant : List.of("oracles:attest", "s3rch:test-fixtures")) {
+            SeaClaimsMapper.grantBrowserScopes(access, grant);
+            assertEquals("openid", access.getScope());
+            assertFalse(access.hasAudience("s3rch-web"));
+        }
+
+        access.issuer("https://auth.test.hyperme.sh/realms/controlplane");
+        SeaClaimsMapper.grantBrowserScopes(access, "oracles:attest");
+        assertEquals("openid oracles:attest", access.getScope());
+        assertTrue(access.hasAudience("s3rch-web"));
+    }
+
     @Test void fixtureScopesRequireTheExactTestIssuer() {
         var access = new org.keycloak.representations.AccessToken();
         access.setScope("openid");
@@ -148,6 +164,7 @@ class SeaClaimsMapperTest {
         SeaClaimsMapper.grantBrowserScopes(access, scopes);
         assertEquals("openid " + scopes, access.getScope());
         SeaClaimsMapper.grantBrowserScopes(access, "s3rch:test-fixtures");
+        assertTrue(List.of(access.getScope().split(" ")).contains("oracles:attest"));
         assertTrue(access.getScope().contains("social:revoke"));
         assertFalse(access.getScope().contains("room-webhooks:receive"));
         assertFalse(access.getScope().contains("s3rch:test-fixtures"));
