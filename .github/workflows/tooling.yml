@@ -40,6 +40,7 @@ jobs:
             job = YAML.load_file(".github/workflows/tooling.yml").fetch("jobs").fetch("publish")
             tag = YAML.load_file(".github/workflows/tooling.yml").fetch("jobs").fetch("tag")
             abort unless job.fetch("permissions").fetch("contents") == "read"
+            abort unless tag.fetch("runs-on") == job.fetch("runs-on")
             abort unless tag.fetch("permissions") == {"contents" => "write"}
             abort if tag.key?("environment") || tag.fetch("steps").any? { |step| step.key?("uses") }
             abort unless job.fetch("environment") == "keycloak-azure-release"
@@ -139,7 +140,7 @@ jobs:
   tag:
     needs: publish
     if: github.repository == 'hyperme-sh/controlplane-keycloak' && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
     permissions:
       contents: write
     steps:
