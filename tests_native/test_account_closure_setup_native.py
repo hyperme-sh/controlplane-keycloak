@@ -524,3 +524,75 @@ def test_disposable_marker_follows_native_portal_registration(provider, monkeypa
         )
     finally:
         transport.delete("/admin/realms/controlplane", headers=headers).raise_for_status()
+
+
+def test_portal_terms_are_session_scoped(provider, monkeypatch):
+    from html.parser import HTMLParser
+    from urllib.parse import parse_qs, urlsplit
+
+    monkeypatch.syspath_prepend(str(ROOT / "keycloak"))
+    import age_confirmation as age
+
+    class Forms(HTMLParser):
+        def __init__(self, html):
+            super().__init__()
+            self.actions = {}
+            self.feed(html)
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "form":
+                values = dict(attrs)
+                self.actions[values.get("id")] = values.get("action")
+
+    admin, transport, base, _ = provider
+    headers = {"Authorization": "Bearer " + admin.token}
+    callback = "https://portal.example.invalid/callback"
+    portal = "controlplane-frontend"
+    password = uuid.uuid4().hex + "Aa1-"
+    transport.post("/admin/realms", headers=headers, json={
+        "realm": "controlplane", "enabled": True,
+        "clients": [{"clientId": name, "enabled": True, "publicClient": True,
+                     "standardFlowEnabled": True, "redirectUris": [callback]}
+                    for name in (portal, "s3rch-web")],
+        "users": [{"username": "alice", "enabled": True, "firstName": "Alice",
+                   "lastName": "Fixture", "email": "alice@example.invalid", "emailVerified": True,
+                   "credentials": [{"type": "password", "value": password, "temporary": False}]}],
+    }).raise_for_status()
+    scoped = setup.NativeAdmin(base, "controlplane", admin.token)
+
+    def login(client):
+        transport.cookies.clear()
+        page = transport.get("/realms/controlplane/protocol/openid-connect/auth", params={
+            "client_id": client, "response_type": "code", "scope": "openid",
+            "redirect_uri": callback, "state": uuid.uuid4().hex,
+        }).raise_for_status()
+        response = transport.post(Forms(page.text).actions["kc-form-login"],
+                                  data={"username": "alice", "password": password})
+        for _ in range(4):
+            if not response.is_redirect or not response.headers["location"].startswith(base + "/"):
+                break
+            response = transport.get(response.headers["location"])
+        return response
+
+    def authorized(response):
+        location = response.headers.get("location", "")
+        return location.startswith(callback + "?") and "code" in parse_qs(urlsplit(location).query)
+
+    try:
+        age.ensure_portal_terms(scoped)
+        user = "/users/" + scoped.get("/users?username=alice&exact=true")[0]["id"]
+        page = login(portal)
+        assert "https://hyperme.sh/terms" in page.text and "at least 18" in page.text
+        declined = transport.post(Forms(page.text).actions["hypermesh-terms"], data={"cancel": "yes"})
+        assert not authorized(declined)
+        assert age.confirmed_timestamp(scoped.get(user)) is None
+        assert age.ACTION not in scoped.get(user).get("requiredActions", [])
+        assert authorized(login("s3rch-web"))
+        page = login(portal)
+        accepted = transport.post(Forms(page.text).actions["hypermesh-terms"], data={"accept": "yes"})
+        assert authorized(accepted)
+        assert age.confirmed_timestamp(scoped.get(user)) > 0
+        assert authorized(login(portal))
+    finally:
+        transport.cookies.clear()
+        transport.delete("/admin/realms/controlplane", headers=headers).raise_for_status()

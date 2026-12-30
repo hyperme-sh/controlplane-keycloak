@@ -378,3 +378,19 @@ def test_age_confirmation_script_is_a_blocking_entrypoint() -> None:
     assert "set -euo pipefail" in script
     invoked = [line.strip() for line in script.splitlines() if "python3" in line]
     assert invoked == ['exec python3 "$ROOT/keycloak/age_confirmation.py"']
+
+
+def test_shared_issuer_only_reconciles_portal_without_assigning_users():
+    admin = _Admin()
+    users = copy.deepcopy(admin.users)
+    age.ensure_portal_terms(admin)
+    assert admin.action["enabled"] is True
+    assert admin.action["defaultAction"] is False
+    assert admin.users == users
+    assert not admin.texts
+    assert age.PROFILE_ATTRIBUTE in admin.profile["attributes"]
+    assert admin.mappers["frontend"][0]["config"] == age.AGE_CLAIM_MAPPER["config"]
+    assert not any(rows for key, rows in admin.mappers.items() if key != "frontend")
+    admin.order.clear()
+    age.ensure_portal_terms(admin)
+    assert not admin.order

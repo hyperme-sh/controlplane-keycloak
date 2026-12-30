@@ -212,7 +212,24 @@ python3 keycloak/account_types.py \
 Arguments are Keycloak user UUIDs. Omit either flag to skip that kind. The
 same user cannot be passed as both.
 
-### Age confirmation on its own
+### Hypermesh Portal terms on a shared production issuer
+
+The production realm renderer maps the issuer timestamp only on
+`controlplane-frontend`. With the packaged provider installed, reconcile
+the existing realm using `python3 keycloak/age_confirmation.py --portal-only`
+with the configured administrator environment. This enables the native
+action without making it a realm default and protects the timestamp from
+user edits. Keep the lab broker setup below separate from production.
+
+After authentication, including first and returning broker logins, the
+provider asks people without a positive timestamp to accept the
+[Hypermesh Terms of Service](https://hyperme.sh/terms) and confirm they
+are at least 18. Declining ends that login. The next Portal login asks
+again. Other sites keep their own flows because the prompt belongs to
+the Portal authentication session. The action leaves Auth policy versions
+unchanged.
+
+### Lab age confirmation on its own
 
 `configure_idp_brokers.py` already runs this step. To apply only the gate:
 

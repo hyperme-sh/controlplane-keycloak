@@ -200,33 +200,33 @@ def profile_with_age_attribute(profile: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _action_needs_update(current: dict[str, Any]) -> bool:
+def _action_needs_update(current: dict[str, Any], default: bool) -> bool:
     return not (
         current.get("enabled") is True
-        and current.get("defaultAction") is True
+        and current.get("defaultAction") is default
         and current.get("providerId") == ACTION
         and current.get("alias") == ACTION
         and current.get("name") == ACTION_NAME
     )
 
 
-def _ensure_required_action(admin: Any) -> None:
+def _ensure_required_action(admin: Any, *, default: bool = True) -> None:
     path = f"/authentication/required-actions/{ACTION}"
     current = admin.get(path)
     if not isinstance(current, dict) or current.get("providerId") != ACTION:
         raise AgeConfirmationError("TERMS_AND_CONDITIONS required action is missing")
-    if _action_needs_update(current):
+    if _action_needs_update(current, default):
         admin.put(path, {
             "alias": ACTION,
             "name": ACTION_NAME,
             "providerId": ACTION,
             "enabled": True,
-            "defaultAction": True,
+            "defaultAction": default,
             "priority": current.get("priority", 20),
             "config": current.get("config") or {},
         })
     verified = admin.get(path)
-    if not isinstance(verified, dict) or _action_needs_update(verified):
+    if not isinstance(verified, dict) or _action_needs_update(verified, default):
         raise AgeConfirmationError("Age confirmation required action was not applied")
 
 
@@ -375,8 +375,16 @@ def ensure_age_confirmation(admin: Any) -> None:
     print(f"  age confirmation: {asked} existing {label} will be asked on next sign-in")
 
 
+def ensure_portal_terms(admin: Any) -> None:
+    """Configure the shared issuer without assigning actions to user accounts."""
+    _ensure_profile(admin)
+    _ensure_mapper(admin, "controlplane-frontend", AGE_CLAIM_MAPPER, replace=True)
+    _ensure_required_action(admin, default=False)
+
+
 def main() -> int:
     """Apply the gate. Exit 2 blocks rollout. This is not the broker warning exit."""
+    import argparse
     import os
     import sys
     import urllib.error
@@ -385,6 +393,9 @@ def main() -> int:
 
     from admin_endpoint import admin_endpoint
 
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--portal-only", action="store_true")
+    args = parser.parse_args()
     base = admin_endpoint()
     username = os.environ.get("KC_BOOTSTRAP_ADMIN_USERNAME", "").strip()
     password = os.environ.get("KC_BOOTSTRAP_ADMIN_PASSWORD", "")
@@ -392,7 +403,8 @@ def main() -> int:
         print("ERROR: age confirmation blocked rollout: bootstrap administrator credentials are required", file=sys.stderr)
         return 2
     try:
-        ensure_age_confirmation(AdminClient(base, admin_token(base, username, password)))
+        reconcile = ensure_portal_terms if args.portal_only else ensure_age_confirmation
+        reconcile(AdminClient(base, admin_token(base, username, password)))
     except (AgeConfirmationError, ConfigureError, urllib.error.URLError, OSError) as exc:
         print(f"ERROR: age confirmation blocked rollout: {exc}", file=sys.stderr)
         return 2
