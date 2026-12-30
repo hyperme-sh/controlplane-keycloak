@@ -75,7 +75,8 @@ final class PortalTermsTest {
         form.add("accept", "yes");
         action.processAction(portal);
         assertEquals("success", result);
-        assertTrue(Long.parseLong(timestamp) > 0);
+        assertNotNull(timestamp);
+        assertTrue(timestamp.matches("[1-9][0-9]{0,18}"));
         action.evaluateTriggers(login("controlplane-frontend"));
         assertTrue(pending.isEmpty());
     }
