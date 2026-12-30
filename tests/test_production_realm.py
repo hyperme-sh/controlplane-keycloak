@@ -71,7 +71,7 @@ def test_only_portal_maps_the_issuer_terms_timestamp():
                  if m["config"].get("claim.name") == "terms_and_conditions"]
         if client["clientId"] == "controlplane-frontend":
             mapper, = terms
-            assert mapper["user.attribute"] == "terms_and_conditions"
+            assert mapper["user.attribute"] == "hypermesh_portal_terms_v1"
             assert mapper["jsonType.label"] == "long"
             assert mapper["access.token.claim"] == "true"
         else:

@@ -91,6 +91,13 @@ AGE_CLAIM_MAPPER = {
         "introspection.token.claim": "true",
     },
 }
+PORTAL_ACTION = "hypermesh-portal-terms-v1"
+PORTAL_ATTRIBUTE = "hypermesh_portal_terms_v1"
+PORTAL_PROFILE = {**PROFILE_ATTRIBUTE, "name": PORTAL_ATTRIBUTE,
+                  "displayName": "Hypermesh Portal terms accepted at (Unix seconds)"}
+PORTAL_MAPPER = {**AGE_CLAIM_MAPPER, "config": {
+    **AGE_CLAIM_MAPPER["config"], "user.attribute": PORTAL_ATTRIBUTE,
+}}
 ACCOUNT_TYPE_CLAIM_MAPPER = {
     "name": "account_type",
     "protocol": "openid-connect",
@@ -189,44 +196,44 @@ def sync_required_action(user: dict[str, Any]) -> dict[str, Any] | None:
     return {**user, "requiredActions": [*actions, ACTION]}
 
 
-def profile_with_age_attribute(profile: dict[str, Any]) -> dict[str, Any]:
+def profile_with_age_attribute(profile: dict[str, Any], attribute=PROFILE_ATTRIBUTE) -> dict[str, Any]:
     result = copy.deepcopy(profile)
     attributes = result.get("attributes")
     if not isinstance(attributes, list):
         raise AgeConfirmationError("User profile attributes are unavailable")
     result["attributes"] = [
-        item for item in attributes if item.get("name") != ATTRIBUTE
-    ] + [copy.deepcopy(PROFILE_ATTRIBUTE)]
+        item for item in attributes if item.get("name") != attribute["name"]
+    ] + [copy.deepcopy(attribute)]
     return result
 
 
-def _action_needs_update(current: dict[str, Any], default: bool) -> bool:
+def _action_needs_update(current: dict[str, Any]) -> bool:
     return not (
         current.get("enabled") is True
-        and current.get("defaultAction") is default
+        and current.get("defaultAction") is True
         and current.get("providerId") == ACTION
         and current.get("alias") == ACTION
         and current.get("name") == ACTION_NAME
     )
 
 
-def _ensure_required_action(admin: Any, *, default: bool = True) -> None:
+def _ensure_required_action(admin: Any) -> None:
     path = f"/authentication/required-actions/{ACTION}"
     current = admin.get(path)
     if not isinstance(current, dict) or current.get("providerId") != ACTION:
         raise AgeConfirmationError("TERMS_AND_CONDITIONS required action is missing")
-    if _action_needs_update(current, default):
+    if _action_needs_update(current):
         admin.put(path, {
             "alias": ACTION,
             "name": ACTION_NAME,
             "providerId": ACTION,
             "enabled": True,
-            "defaultAction": default,
+            "defaultAction": True,
             "priority": current.get("priority", 20),
             "config": current.get("config") or {},
         })
     verified = admin.get(path)
-    if not isinstance(verified, dict) or _action_needs_update(verified, default):
+    if not isinstance(verified, dict) or _action_needs_update(verified):
         raise AgeConfirmationError("Age confirmation required action was not applied")
 
 
@@ -255,17 +262,17 @@ def _ensure_localization(admin: Any) -> None:
             raise AgeConfirmationError("Age confirmation text was not applied")
 
 
-def _ensure_profile(admin: Any) -> None:
+def _ensure_profile(admin: Any, attribute=PROFILE_ATTRIBUTE) -> None:
     current = admin.get("/users/profile")
     if not isinstance(current, dict):
         raise AgeConfirmationError("User profile is unavailable")
-    updated = profile_with_age_attribute(current)
+    updated = profile_with_age_attribute(current, attribute)
     if updated != current:
         admin.put("/users/profile", updated)
     verified = admin.get("/users/profile")
     attributes = (verified or {}).get("attributes") or []
-    stored = next((item for item in attributes if item.get("name") == ATTRIBUTE), None)
-    if stored is None or any(stored.get(key) != value for key, value in PROFILE_ATTRIBUTE.items()):
+    stored = next((item for item in attributes if item.get("name") == attribute["name"]), None)
+    if stored is None or any(stored.get(key) != value for key, value in attribute.items()):
         raise AgeConfirmationError("Age confirmation attribute was not applied")
 
 
@@ -377,9 +384,22 @@ def ensure_age_confirmation(admin: Any) -> None:
 
 def ensure_portal_terms(admin: Any) -> None:
     """Configure the shared issuer without assigning actions to user accounts."""
-    _ensure_profile(admin)
-    _ensure_mapper(admin, "controlplane-frontend", AGE_CLAIM_MAPPER, replace=True)
-    _ensure_required_action(admin, default=False)
+    _ensure_profile(admin, PORTAL_PROFILE)
+    path = "/authentication/required-actions"
+    if not any(row.get("alias") == PORTAL_ACTION for row in admin.get(path)):
+        admin.post("/authentication/register-required-action", {
+            "providerId": PORTAL_ACTION, "name": "Hypermesh Portal terms and 18+",
+        })
+    path += "/" + PORTAL_ACTION
+    action = admin.get(path)
+    if action.get("providerId") != PORTAL_ACTION:
+        raise AgeConfirmationError("Unexpected Portal terms provider")
+    if not action.get("enabled") or action.get("defaultAction"):
+        admin.put(path, {**action, "enabled": True, "defaultAction": False})
+        action = admin.get(path)
+    if not action.get("enabled") or action.get("defaultAction"):
+        raise AgeConfirmationError("Portal terms action was not applied")
+    _ensure_mapper(admin, "controlplane-frontend", PORTAL_MAPPER, replace=True)
 
 
 def main() -> int:

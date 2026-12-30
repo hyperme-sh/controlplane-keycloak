@@ -217,9 +217,11 @@ same user cannot be passed as both.
 The production realm renderer maps the issuer timestamp only on
 `controlplane-frontend`. With the packaged provider installed, reconcile
 the existing realm using `python3 keycloak/age_confirmation.py --portal-only`
-with the configured administrator environment. This enables the native
-action without making it a realm default and protects the timestamp from
-user edits. Keep the lab broker setup below separate from production.
+with the configured administrator environment. This registers
+`hypermesh-portal-terms-v1` without making it a realm default. Only the
+protected `hypermesh_portal_terms_v1` timestamp supplies the Portal token
+claim `terms_and_conditions`. An older age check or another site's terms
+cannot supply that timestamp. Keep the lab broker setup below separate from production.
 
 After authentication, including first and returning broker logins, the
 provider asks people without a positive timestamp to accept the

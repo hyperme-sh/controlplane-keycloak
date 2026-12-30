@@ -30,10 +30,13 @@ final class PortalTermsTest {
 
     private RequiredActionContext login(String client) {
         var user = fixture(UserModel.class, (method, args) -> {
-            if ("getFirstAttribute".equals(method) && PortalTerms.USER_ATTRIBUTE.equals(args[0])) return timestamp;
-            if ("setAttribute".equals(method)) {
-                assertEquals(PortalTerms.USER_ATTRIBUTE, args[0]);
-                timestamp = (String) ((List<?>) args[1]).get(0);
+            if ("getFirstAttribute".equals(method)) {
+                if (PortalTerms.USER_ATTRIBUTE.equals(args[0])) return "1700000000";
+                if (PortalTerms.ATTRIBUTE.equals(args[0])) return timestamp;
+            }
+            if ("setSingleAttribute".equals(method)) {
+                assertEquals(PortalTerms.ATTRIBUTE, args[0]);
+                timestamp = (String) args[1];
             }
             return null;
         });
@@ -55,7 +58,7 @@ final class PortalTermsTest {
     @Test void refusalDoesNotFollowTheUserToAnotherSite() {
         var portal = login("controlplane-frontend");
         action.evaluateTriggers(portal);
-        assertEquals(Set.of("TERMS_AND_CONDITIONS"), pending);
+        assertEquals(Set.of("hypermesh-portal-terms-v1"), pending);
         form.add("cancel", "yes");
         action.processAction(portal);
         assertEquals("failure", result);
@@ -64,10 +67,10 @@ final class PortalTermsTest {
         action.evaluateTriggers(login("s3rch-web"));
         assertTrue(pending.isEmpty());
         action.evaluateTriggers(login("controlplane-frontend"));
-        assertTrue(pending.contains(PortalTerms.PROVIDER_ID));
+        assertTrue(pending.contains(PortalTerms.ACTION));
     }
 
-    @Test void onlyExplicitAcceptanceStoresTheNativeTimestamp() {
+    @Test void onlyExplicitAcceptanceStoresThePortalTimestamp() {
         var portal = login("controlplane-frontend");
         action.processAction(portal);
         assertEquals("failure", result);
@@ -86,7 +89,7 @@ final class PortalTermsTest {
             timestamp = value;
             pending.clear();
             action.evaluateTriggers(login("controlplane-frontend"));
-            assertTrue(pending.contains(PortalTerms.PROVIDER_ID));
+            assertTrue(pending.contains(PortalTerms.ACTION));
         }
     }
 }

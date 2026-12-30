@@ -585,13 +585,13 @@ def test_portal_terms_are_session_scoped(provider, monkeypatch):
         assert "https://hyperme.sh/terms" in page.text and "at least 18" in page.text
         declined = transport.post(Forms(page.text).actions["hypermesh-terms"], data={"cancel": "yes"})
         assert not authorized(declined)
-        assert age.confirmed_timestamp(scoped.get(user)) is None
-        assert age.ACTION not in scoped.get(user).get("requiredActions", [])
+        assert age.PORTAL_ATTRIBUTE not in scoped.get(user).get("attributes", {})
+        assert age.PORTAL_ACTION not in scoped.get(user).get("requiredActions", [])
         assert authorized(login("s3rch-web"))
         page = login(portal)
         accepted = transport.post(Forms(page.text).actions["hypermesh-terms"], data={"accept": "yes"})
         assert authorized(accepted)
-        assert age.confirmed_timestamp(scoped.get(user)) > 0
+        assert int(scoped.get(user)["attributes"][age.PORTAL_ATTRIBUTE][0]) > 0
         assert authorized(login(portal))
     finally:
         transport.cookies.clear()

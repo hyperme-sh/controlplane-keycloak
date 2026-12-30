@@ -6,7 +6,11 @@ import org.keycloak.services.messages.Messages;
 
 /** Evaluate after local or broker authentication, including returning SSO users. */
 public final class PortalTerms extends TermsAndConditions {
-    @Override public int order() { return 1; }
+    static final String ACTION = "hypermesh-portal-terms-v1";
+    static final String ATTRIBUTE = "hypermesh_portal_terms_v1";
+
+    @Override public String getId() { return ACTION; }
+    @Override public String getDisplayText() { return "Hypermesh Portal terms and 18+"; }
 
     private static boolean portal(RequiredActionContext context) {
         return "controlplane".equals(context.getRealm().getName())
@@ -26,27 +30,26 @@ public final class PortalTerms extends TermsAndConditions {
         if (!portal(context)) return;
         var user = context.getUser();
         if (user.getServiceAccountClientLink() != null || "service".equals(user.getFirstAttribute("account_type"))) return;
-        if (!accepted(user.getFirstAttribute(USER_ATTRIBUTE))) {
-            context.getAuthenticationSession().addRequiredAction(PROVIDER_ID);
+        if (!accepted(user.getFirstAttribute(ATTRIBUTE))) {
+            context.getAuthenticationSession().addRequiredAction(ACTION);
         }
     }
 
     @Override public void requiredActionChallenge(RequiredActionContext context) {
         if (!portal(context)) {
-            super.requiredActionChallenge(context);
+            context.ignore();
             return;
         }
         context.challenge(context.form().createForm("hypermesh-terms.ftl"));
     }
 
     @Override public void processAction(RequiredActionContext context) {
-        if (portal(context)) {
-            var form = context.getHttpRequest().getDecodedFormParameters();
-            if (form.containsKey("cancel") || !"yes".equals(form.getFirst("accept"))) {
-                context.failure(Messages.TERMS_AND_CONDITIONS_DECLINED);
-                return;
-            }
+        var form = context.getHttpRequest().getDecodedFormParameters();
+        if (!portal(context) || form.containsKey("cancel") || !"yes".equals(form.getFirst("accept"))) {
+            context.failure(Messages.TERMS_AND_CONDITIONS_DECLINED);
+            return;
         }
-        super.processAction(context);
+        context.getUser().setSingleAttribute(ATTRIBUTE, Long.toString(org.keycloak.common.util.Time.currentTime()));
+        context.success();
     }
 }
