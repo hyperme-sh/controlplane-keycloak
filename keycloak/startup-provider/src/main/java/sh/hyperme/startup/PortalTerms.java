@@ -49,7 +49,7 @@ public final class PortalTerms extends TermsAndConditions {
             context.failure(Messages.TERMS_AND_CONDITIONS_DECLINED);
             return;
         }
-        context.getUser().setSingleAttribute(ATTRIBUTE, Long.toString(org.keycloak.common.util.Time.currentTime()));
+        context.getUser().setSingleAttribute(ATTRIBUTE, Long.toString(java.time.Instant.now().getEpochSecond()));
         context.success();
     }
 }
