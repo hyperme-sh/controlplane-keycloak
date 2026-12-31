@@ -216,8 +216,10 @@ same user cannot be passed as both.
 
 Run `python3 keycloak/production_realm.py --portal-only` to print a clean
 realm with only the disabled `controlplane-frontend` client, its production
-Portal callback and the terms mapper. This offline command creates no users
-or brokers. Use it for a new realm only. The existing four-site command
+Portal callback and the terms mapper. Both production render modes set
+the Portal post-logout redirect to `https://portal.hyperme.sh/signed-out`.
+This offline command creates no users or brokers. Use it for a new realm only.
+The existing four-site command
 still takes a callbacks JSON file. After importing the new realm, the
 private issuer owner can prepare one missing provider at a time with
 `python3 keycloak/bootstrap_portal_provider.py microsoft` (or `github` or

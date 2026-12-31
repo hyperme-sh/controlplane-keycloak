@@ -68,6 +68,15 @@ def test_production_enrollment_audience_is_access_only():
     assert not client["enabled"]
 
 
+def test_only_portal_has_the_production_logout_return():
+    for client in render(CALLBACKS)["clients"]:
+        attributes = client["attributes"]
+        if client["clientId"] == "controlplane-frontend":
+            assert attributes["post.logout.redirect.uris"] == "https://portal.hyperme.sh/signed-out"
+        else:
+            assert "post.logout.redirect.uris" not in attributes
+
+
 def test_only_portal_maps_the_issuer_terms_timestamp():
     for client in render(CALLBACKS)["clients"]:
         terms = [m["config"] for m in client.get("protocolMappers", [])

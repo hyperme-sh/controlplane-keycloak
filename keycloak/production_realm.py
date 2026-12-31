@@ -67,6 +67,7 @@ def _render(callbacks):
             "attributes": {"pkce.code.challenge.method": "S256"},
         })
         if client_id == "controlplane-frontend":
+            clients[-1]["attributes"]["post.logout.redirect.uris"] = "https://portal.hyperme.sh/signed-out"
             clients[-1]["protocolMappers"] = [PORTAL_MAPPER]
         if client_id == "s3rch-web":
             clients[-1]["protocolMappers"] = [ENROLLMENT_AUDIENCE, SEA_CLAIMS_MAPPER]
