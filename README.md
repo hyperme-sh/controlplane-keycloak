@@ -218,8 +218,16 @@ Run `python3 keycloak/production_realm.py --portal-only` to print a clean
 realm with only the disabled `controlplane-frontend` client, its production
 Portal callback and the terms mapper. This offline command creates no users
 or brokers. Use it for a new realm only. The existing four-site command
-still takes a callbacks JSON file. A new realm still needs the Microsoft
-template before the next step.
+still takes a callbacks JSON file. After importing the new realm, the
+private issuer owner can prepare one missing provider at a time with
+`python3 keycloak/bootstrap_portal_provider.py microsoft` (or `github` or
+`google`). Use the configured admin environment and the corresponding
+`KC_IDP_<PROVIDER>_CLIENT_ID` and `KC_IDP_<PROVIDER>_CLIENT_SECRET` from
+the existing registration. Microsoft uses the same tenant settings as
+the broker refresh. Each new provider stays hidden and disabled.
+Existing aliases are left alone. This does not install claim mappers
+or enable sign-in. Keep these credentials separate from the dedicated
+Microsoft registration below.
 
 ### Prepare the production Portal Microsoft registration
 

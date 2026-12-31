@@ -18,13 +18,17 @@ def setting(name):
     return value
 
 
-def stage(admin):
-    client_id = setting("KC_IDP_MICROSOFT_HYPERME_CLIENT_ID").strip()
-    secret = setting("KC_IDP_MICROSOFT_HYPERME_CLIENT_SECRET")
+def check_portal(admin):
     clients = admin.get(f"/clients?clientId={FRONTEND_CLIENT_ID}")
     if (len(clients) != 1 or clients[0].get("clientId") != FRONTEND_CLIENT_ID
             or CALLBACK not in clients[0].get("redirectUris", [])):
         raise ConfigureError("Production Portal callback missing")
+
+
+def stage(admin):
+    client_id = setting("KC_IDP_MICROSOFT_HYPERME_CLIENT_ID").strip()
+    secret = setting("KC_IDP_MICROSOFT_HYPERME_CLIENT_SECRET")
+    check_portal(admin)
 
     # Listing distinguishes an absent alias from an unsuccessful admin request.
     existing = any(row.get("alias") == ALIAS for row in admin.get(PROVIDERS))
