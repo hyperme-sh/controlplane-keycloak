@@ -60,3 +60,76 @@ def test_existing_matching_alias_is_left_alone(broker, monkeypatch):
     })
     broker.prepare_site_brokers(admin)
     assert not admin.mock_calls
+
+
+@pytest.fixture
+def portal(monkeypatch, broker):
+    module = importlib.import_module("stage_hypermesh_broker")
+    monkeypatch.setenv("KC_IDP_MICROSOFT_HYPERME_CLIENT_ID", "portal-client")
+    monkeypatch.setenv("KC_IDP_MICROSOFT_HYPERME_CLIENT_SECRET", "fixture-private")
+    monkeypatch.setenv("KC_IDP_GOOGLE_S3RCH_CLIENT_ID", "other-site")
+    return module
+
+
+def portal_client():
+    return [{"clientId": "controlplane-frontend",
+             "redirectUris": ["https://portal.hyperme.sh/api/auth/callback/keycloak"]}]
+
+
+def test_private_owner_stages_only_portal_and_checks_result(portal, capsys):
+    admin = Mock()
+    template = {"providerId": "oidc", "firstBrokerLoginFlowAlias": "first broker login",
+                "config": {"clientSecret": "existing-private", "issuer": "https://issuer.invalid"}}
+    admin.get.side_effect = [portal_client(), [{"alias": "microsoft"}], template,
+                             {"alias": "microsoft-hyperme", "providerId": "oidc", "enabled": False,
+                              "hideOnLogin": True, "config": {"clientId": "portal-client"}}]
+    portal.stage(admin)
+    admin.post.assert_called_once()
+    path, staged = admin.post.call_args.args
+    assert path == "/identity-provider/instances"
+    assert staged["alias"] == "microsoft-hyperme"
+    assert staged["enabled"] is False and staged["hideOnLogin"] is True
+    assert staged["config"] == {"clientId": "portal-client", "clientSecret": "fixture-private",
+                                "issuer": "https://issuer.invalid"}
+    assert admin.get.call_args.args == ("/identity-provider/instances/microsoft-hyperme",)
+    admin.put.assert_not_called()
+    assert "private" not in capsys.readouterr().out
+
+
+def test_private_owner_preserves_enabled_alias_and_links(portal):
+    admin = Mock()
+    alias = {"alias": portal.ALIAS, "providerId": "oidc", "enabled": True,
+             "config": {"clientId": "portal-client"}}
+    admin.get.side_effect = [portal_client(), [alias], alias]
+    portal.stage(admin)
+    admin.post.assert_not_called()
+    admin.put.assert_not_called()
+    admin.delete.assert_not_called()
+
+
+def test_private_owner_never_falls_back_to_shared_secret(portal, monkeypatch):
+    monkeypatch.delenv("KC_IDP_MICROSOFT_HYPERME_CLIENT_SECRET")
+    monkeypatch.setenv("KC_IDP_MICROSOFT_CLIENT_SECRET", "shared-private")
+    admin = Mock()
+    with pytest.raises(portal.ConfigureError, match="KC_IDP_MICROSOFT_HYPERME_CLIENT_SECRET"):
+        portal.stage(admin)
+    assert not admin.mock_calls
+
+
+def test_private_owner_leaves_other_realms_untouched(portal):
+    admin = Mock()
+    admin.get.return_value = [{"clientId": "controlplane-frontend",
+                               "redirectUris": ["https://portal.test.hyperme.sh/api/auth/callback/keycloak"]}]
+    with pytest.raises(portal.ConfigureError, match="callback"):
+        portal.stage(admin)
+    admin.post.assert_not_called()
+
+
+def test_private_owner_does_not_replace_conflicting_registration(portal):
+    admin = Mock()
+    alias = {"alias": portal.ALIAS, "providerId": "oidc", "config": {"clientId": "other"}}
+    admin.get.side_effect = [portal_client(), [alias], alias]
+    with pytest.raises(portal.ConfigureError, match="registration"):
+        portal.stage(admin)
+    admin.post.assert_not_called()
+    admin.put.assert_not_called()
