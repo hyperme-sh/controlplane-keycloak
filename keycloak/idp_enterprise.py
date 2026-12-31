@@ -54,7 +54,10 @@ def microsoft_endpoints(tenant: str | None, allowed_tenants: str = "") -> dict[s
         else:
             issuers = approved | {MSA_TENANT_ID}
     except ValueError as exc:
-        raise IdpMapError("Microsoft tenant configuration requires valid directory UUIDs and an explicit work allowlist") from exc
+        raise IdpMapError(
+            "Check KC_IDP_MICROSOFT_TENANT_ID and KC_IDP_MICROSOFT_ALLOWED_TENANT_IDS "
+            "for valid directory UUIDs and explicit work tenants"
+        ) from exc
     base = f"https://login.microsoftonline.com/{chosen}"
     return {
         "prompt": "select_account",

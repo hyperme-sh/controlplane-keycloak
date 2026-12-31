@@ -23,6 +23,7 @@ def check_portal(admin):
     if (len(clients) != 1 or clients[0].get("clientId") != FRONTEND_CLIENT_ID
             or CALLBACK not in clients[0].get("redirectUris", [])):
         raise ConfigureError("Production Portal callback missing")
+    return clients[0]
 
 
 def stage(admin):
