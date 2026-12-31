@@ -91,6 +91,13 @@ AGE_CLAIM_MAPPER = {
         "introspection.token.claim": "true",
     },
 }
+PORTAL_ACTION = "hypermesh-portal-terms-v1"
+PORTAL_ATTRIBUTE = "hypermesh_portal_terms_v1"
+PORTAL_PROFILE = {**PROFILE_ATTRIBUTE, "name": PORTAL_ATTRIBUTE,
+                  "displayName": "Hypermesh Portal terms accepted at (Unix seconds)"}
+PORTAL_MAPPER = {**AGE_CLAIM_MAPPER, "config": {
+    **AGE_CLAIM_MAPPER["config"], "user.attribute": PORTAL_ATTRIBUTE,
+}}
 ACCOUNT_TYPE_CLAIM_MAPPER = {
     "name": "account_type",
     "protocol": "openid-connect",
@@ -189,14 +196,14 @@ def sync_required_action(user: dict[str, Any]) -> dict[str, Any] | None:
     return {**user, "requiredActions": [*actions, ACTION]}
 
 
-def profile_with_age_attribute(profile: dict[str, Any]) -> dict[str, Any]:
+def profile_with_age_attribute(profile: dict[str, Any], attribute=PROFILE_ATTRIBUTE) -> dict[str, Any]:
     result = copy.deepcopy(profile)
     attributes = result.get("attributes")
     if not isinstance(attributes, list):
         raise AgeConfirmationError("User profile attributes are unavailable")
     result["attributes"] = [
-        item for item in attributes if item.get("name") != ATTRIBUTE
-    ] + [copy.deepcopy(PROFILE_ATTRIBUTE)]
+        item for item in attributes if item.get("name") != attribute["name"]
+    ] + [copy.deepcopy(attribute)]
     return result
 
 
@@ -255,17 +262,17 @@ def _ensure_localization(admin: Any) -> None:
             raise AgeConfirmationError("Age confirmation text was not applied")
 
 
-def _ensure_profile(admin: Any) -> None:
+def _ensure_profile(admin: Any, attribute=PROFILE_ATTRIBUTE) -> None:
     current = admin.get("/users/profile")
     if not isinstance(current, dict):
         raise AgeConfirmationError("User profile is unavailable")
-    updated = profile_with_age_attribute(current)
+    updated = profile_with_age_attribute(current, attribute)
     if updated != current:
         admin.put("/users/profile", updated)
     verified = admin.get("/users/profile")
     attributes = (verified or {}).get("attributes") or []
-    stored = next((item for item in attributes if item.get("name") == ATTRIBUTE), None)
-    if stored is None or any(stored.get(key) != value for key, value in PROFILE_ATTRIBUTE.items()):
+    stored = next((item for item in attributes if item.get("name") == attribute["name"]), None)
+    if stored is None or any(stored.get(key) != value for key, value in attribute.items()):
         raise AgeConfirmationError("Age confirmation attribute was not applied")
 
 
@@ -375,8 +382,29 @@ def ensure_age_confirmation(admin: Any) -> None:
     print(f"  age confirmation: {asked} existing {label} will be asked on next sign-in")
 
 
+def ensure_portal_terms(admin: Any) -> None:
+    """Configure the shared issuer without assigning actions to user accounts."""
+    _ensure_profile(admin, PORTAL_PROFILE)
+    path = "/authentication/required-actions"
+    if not any(row.get("alias") == PORTAL_ACTION for row in admin.get(path)):
+        admin.post("/authentication/register-required-action", {
+            "providerId": PORTAL_ACTION, "name": "Hypermesh Portal terms and 18+",
+        })
+    path += "/" + PORTAL_ACTION
+    action = admin.get(path)
+    if action.get("providerId") != PORTAL_ACTION:
+        raise AgeConfirmationError("Unexpected Portal terms provider")
+    if not action.get("enabled") or action.get("defaultAction"):
+        admin.put(path, {**action, "enabled": True, "defaultAction": False})
+        action = admin.get(path)
+    if not action.get("enabled") or action.get("defaultAction"):
+        raise AgeConfirmationError("Portal terms action was not applied")
+    _ensure_mapper(admin, "controlplane-frontend", PORTAL_MAPPER, replace=True)
+
+
 def main() -> int:
     """Apply the gate. Exit 2 blocks rollout. This is not the broker warning exit."""
+    import argparse
     import os
     import sys
     import urllib.error
@@ -385,6 +413,9 @@ def main() -> int:
 
     from admin_endpoint import admin_endpoint
 
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--portal-only", action="store_true")
+    args = parser.parse_args()
     base = admin_endpoint()
     username = os.environ.get("KC_BOOTSTRAP_ADMIN_USERNAME", "").strip()
     password = os.environ.get("KC_BOOTSTRAP_ADMIN_PASSWORD", "")
@@ -392,7 +423,8 @@ def main() -> int:
         print("ERROR: age confirmation blocked rollout: bootstrap administrator credentials are required", file=sys.stderr)
         return 2
     try:
-        ensure_age_confirmation(AdminClient(base, admin_token(base, username, password)))
+        reconcile = ensure_portal_terms if args.portal_only else ensure_age_confirmation
+        reconcile(AdminClient(base, admin_token(base, username, password)))
     except (AgeConfirmationError, ConfigureError, urllib.error.URLError, OSError) as exc:
         print(f"ERROR: age confirmation blocked rollout: {exc}", file=sys.stderr)
         return 2

@@ -378,3 +378,38 @@ def test_age_confirmation_script_is_a_blocking_entrypoint() -> None:
     assert "set -euo pipefail" in script
     invoked = [line.strip() for line in script.splitlines() if "python3" in line]
     assert invoked == ['exec python3 "$ROOT/keycloak/age_confirmation.py"']
+
+
+def test_shared_issuer_only_reconciles_portal_without_assigning_users():
+    class SharedAdmin(_Admin):
+        portal = None
+
+        def get(self, path):
+            if path == "/authentication/required-actions":
+                return [self.action] + ([self.portal] if self.portal else [])
+            if path == "/authentication/required-actions/" + age.PORTAL_ACTION:
+                return self.portal
+            return super().get(path)
+
+        def post(self, path, payload):
+            if path == "/authentication/register-required-action":
+                assert self.portal is None
+                self.portal = {**payload, "alias": payload["providerId"], "enabled": True, "defaultAction": False}
+                return
+            super().post(path, payload)
+
+    admin = SharedAdmin()
+    users = copy.deepcopy(admin.users)
+    admin.mappers["frontend"].append({**age.AGE_CLAIM_MAPPER, "id": "old"})
+    age.ensure_portal_terms(admin)
+    assert admin.action["enabled"] is False
+    assert admin.portal["enabled"] is True
+    assert admin.portal["defaultAction"] is False
+    assert admin.users == users
+    assert not admin.texts
+    assert age.PORTAL_PROFILE in admin.profile["attributes"]
+    assert admin.mappers["frontend"][0]["config"] == age.PORTAL_MAPPER["config"]
+    assert not any(rows for key, rows in admin.mappers.items() if key != "frontend")
+    admin.order.clear()
+    age.ensure_portal_terms(admin)
+    assert not admin.order

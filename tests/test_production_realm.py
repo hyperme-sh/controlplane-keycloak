@@ -63,3 +63,16 @@ def test_production_enrollment_audience_is_access_only():
         "access.token.claim": "true",
     }
     assert not client["enabled"]
+
+
+def test_only_portal_maps_the_issuer_terms_timestamp():
+    for client in render(CALLBACKS)["clients"]:
+        terms = [m["config"] for m in client.get("protocolMappers", [])
+                 if m["config"].get("claim.name") == "terms_and_conditions"]
+        if client["clientId"] == "controlplane-frontend":
+            mapper, = terms
+            assert mapper["user.attribute"] == "hypermesh_portal_terms_v1"
+            assert mapper["jsonType.label"] == "long"
+            assert mapper["access.token.claim"] == "true"
+        else:
+            assert not terms
