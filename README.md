@@ -571,6 +571,8 @@ strings for that account. Keep these inputs inside the owner runtime.
 The check reads the original account and its federated identities. It
 requires the same enabled account and each supplied link, even when a
 new alias was added. A matching email or display name cannot replace a
-link. It reports only success or failure and never repairs accounts.
+link. It never repairs accounts. Failures name the missing administrator
+setting or report a fixed reason such as `Provider link changed`. Unexpected
+parser errors stay generic. No identifiers or private values are printed.
 It checks only the supplied links and does not authenticate a browser or
 establish ownership of a newly added identity.

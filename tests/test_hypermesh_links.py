@@ -19,7 +19,8 @@ def checker(monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "keycloak"))
     module = importlib.import_module("check_hypermesh_links")
     monkeypatch.setattr(module.NativeAdmin, "login", Mock())
-    monkeypatch.setattr(module, "setting", lambda name: "fixture")
+    monkeypatch.setenv("KC_BOOTSTRAP_ADMIN_USERNAME", "fixture-private")
+    monkeypatch.setenv("KC_BOOTSTRAP_ADMIN_PASSWORD", "fixture-private")
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(INPUT)))
     return module
 
@@ -44,7 +45,12 @@ def test_link_loss_never_relinks_or_logs_identifiers(checker, user, rows, capsys
     admin.get.side_effect = [user, rows]
     assert checker.main() == 1
     assert all(method == "get" for method, _, _ in admin.mock_calls)
-    assert capsys.readouterr() == ("", "Could not confirm Hypermesh account continuity\n")
+    reason = "Provider link changed"
+    if user != USER:
+        reason = "Original account unavailable"
+    elif rows is None:
+        reason = "Invalid provider response"
+    assert capsys.readouterr() == ("", f"Hypermesh account continuity check failed: {reason}\n")
 
 
 @pytest.mark.parametrize("raw", [
@@ -59,3 +65,27 @@ def test_invalid_input_never_contacts_admin(checker, monkeypatch, raw):
     monkeypatch.setattr("sys.stdin", io.StringIO(raw))
     assert checker.main() == 1
     checker.NativeAdmin.login.assert_not_called()
+
+
+@pytest.mark.parametrize("name", ["KC_BOOTSTRAP_ADMIN_USERNAME", "KC_BOOTSTRAP_ADMIN_PASSWORD"])
+def test_missing_setting_names_only_the_setting(checker, monkeypatch, capsys, name):
+    monkeypatch.delenv(name)
+    assert checker.main() == 1
+    checker.NativeAdmin.login.assert_not_called()
+    assert capsys.readouterr() == ("", f"Hypermesh account continuity check failed: Missing {name}\n")
+
+
+def test_transport_error_keeps_fixed_reason(checker, capsys):
+    checker.NativeAdmin.login.side_effect = checker.ClosureSetupError("Native provisioning request unavailable")
+    assert checker.main() == 1
+    assert capsys.readouterr() == ("", "Hypermesh account continuity check failed: Native provisioning request unavailable\n")
+
+
+def test_unexpected_parser_details_are_private(checker, monkeypatch, capsys):
+    def parse(*args, **kwargs):
+        raise ValueError("private input")
+
+    monkeypatch.setattr(checker.json, "loads", parse)
+    assert checker.main() == 1
+    checker.NativeAdmin.login.assert_not_called()
+    assert capsys.readouterr() == ("", "Could not confirm Hypermesh account continuity\n")
