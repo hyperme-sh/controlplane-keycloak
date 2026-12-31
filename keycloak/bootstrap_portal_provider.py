@@ -45,7 +45,7 @@ def add_missing(admin, path, specs):
         current = existing.get(spec["name"])
         if current is None:
             admin.post(path, spec)
-        elif (any(current.get(key) != spec[key] for key in ("protocolMapper", "identityProviderMapper"))
+        elif (any(current.get(key) != spec.get(key) for key in ("protocolMapper", "identityProviderMapper"))
               or any(current.get("config", {}).get(k) != v for k, v in spec["config"].items())):
             raise ConfigureError(f"Existing mapper differs: {spec['name']}")
 
