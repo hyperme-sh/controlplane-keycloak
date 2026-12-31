@@ -221,10 +221,15 @@ def test_claims_only_targets_one_provider_and_portal(portal, monkeypatch, alias,
 def test_claims_preserve_conflicting_mapper(portal):
     module = importlib.import_module("bootstrap_portal_provider")
     admin = Mock()
-    spec = module.token_claim_mappers()[0]
-    admin.get.return_value = [{**spec, "config": {"claim.name": "different"}}]
+    spec = module.token_claim_mappers()[-1]
+    admin.get.side_effect = [
+        [{**portal_client()[0], "id": "portal-id"}],
+        {"alias": "github", "providerId": "github"},
+        [],
+        [{**spec, "config": {"claim.name": "different"}}],
+    ]
     with pytest.raises(portal.ConfigureError, match="Existing mapper differs"):
-        module.add_missing(admin, "/mappers", [spec])
+        module.prepare_claims(admin, "github")
     admin.post.assert_not_called()
     admin.put.assert_not_called()
 

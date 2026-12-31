@@ -39,15 +39,17 @@ def bootstrap(admin, alias):
     print(f"Created disabled {alias}")
 
 
-def add_missing(admin, path, specs):
+def missing_mappers(admin, path, specs):
+    missing = []
     existing = {row["name"]: row for row in admin.get(path)}
     for spec in specs:
         current = existing.get(spec["name"])
         if current is None:
-            admin.post(path, spec)
+            missing.append((path, spec))
         elif (any(current.get(key) != spec.get(key) for key in ("protocolMapper", "identityProviderMapper"))
               or any(current.get("config", {}).get(k) != v for k, v in spec["config"].items())):
             raise ConfigureError(f"Existing mapper differs: {spec['name']}")
+    return missing
 
 
 def prepare_claims(admin, alias):
@@ -62,8 +64,10 @@ def prepare_claims(admin, alias):
     # Keep the canonical provider value even for the dedicated Microsoft alias.
     specs = [dict(spec, identityProviderAlias=alias) for spec in claim_copy_mappers()
              if spec["identityProviderAlias"] == source]
-    add_missing(admin, path + "/mappers", specs)
-    add_missing(admin, client_path, token_claim_mappers())
+    pending = missing_mappers(admin, path + "/mappers", specs)
+    pending.extend(missing_mappers(admin, client_path, token_claim_mappers()))
+    for target, spec in pending:
+        admin.post(target, spec)
     print(f"Prepared {alias} and Portal claim mappings")
 
 
