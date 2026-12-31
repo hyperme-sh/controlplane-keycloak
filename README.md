@@ -244,6 +244,18 @@ after activation. It does not modify Google, GitHub, user links, client
 mappers or realm defaults. Keep this step separate from the lab broker
 refresh, which also reconciles age confirmation across clients.
 
+### Prepare Portal claim mappings
+
+After staging the providers and before activation, run
+`python3 keycloak/bootstrap_portal_provider.py --claims-only microsoft-hyperme`
+in the private owner environment. Repeat for each other Portal registration
+in use (`google`, `github` or `microsoft`). This mode uses admin access only.
+It adds missing broker mappers for the selected alias and token mappers
+for the Portal client. A conflicting named mapper is reported and left
+unchanged. The dedicated Microsoft alias keeps the canonical `microsoft`
+provider value. This does not edit terms, logout settings, users, provider
+credentials or activation. Organization binding remains with the application.
+
 ### Hypermesh Portal terms on a shared production issuer
 
 The production realm renderer maps the issuer timestamp only on

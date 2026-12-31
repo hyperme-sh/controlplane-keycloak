@@ -1,5 +1,6 @@
 """Offline contracts for optional, disabled provider staging."""
 import importlib
+import sys
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -178,3 +179,72 @@ def test_bootstrap_does_not_use_dedicated_credentials(portal, monkeypatch):
     with pytest.raises(portal.ConfigureError, match="KC_IDP_MICROSOFT_CLIENT_ID"):
         module.bootstrap(admin, "microsoft")
     admin.post.assert_not_called()
+
+
+@pytest.mark.parametrize("alias,kind,count", [
+    ("microsoft-hyperme", "oidc", 5), ("microsoft", "oidc", 5),
+    ("google", "google", 2), ("github", "github", 2),
+])
+def test_claims_only_targets_one_provider_and_portal(portal, monkeypatch, alias, kind, count):
+    module = importlib.import_module("bootstrap_portal_provider")
+    admin = Mock()
+    client = [{**portal_client()[0], "id": "portal-id"}]
+    provider = {"alias": alias, "providerId": kind}
+    terms = {"name": "terms_and_conditions"}
+    admin.get.side_effect = [client, provider, [], [terms]]
+    monkeypatch.setattr(module.NativeAdmin, "login", Mock(return_value=admin))
+    monkeypatch.setenv("KC_BOOTSTRAP_ADMIN_USERNAME", "fixture")
+    monkeypatch.setenv("KC_BOOTSTRAP_ADMIN_PASSWORD", "fixture")
+    monkeypatch.setattr(sys, "argv", ["bootstrap_portal_provider.py", "--claims-only", alias])
+    assert module.main() == 0
+    broker_path = f"{portal.PROVIDERS}/{alias}/mappers"
+    client_path = "/clients/portal-id/protocol-mappers/models"
+    writes = [call.args for call in admin.post.call_args_list]
+    brokers = [row for path, row in writes if path == broker_path]
+    tokens = [row for path, row in writes if path == client_path]
+    assert len(brokers) == count
+    assert all(row["identityProviderAlias"] == alias for row in brokers)
+    assert tokens == module.token_claim_mappers()
+    assert len(writes) == count + len(tokens)
+    if kind == "oidc":
+        assert next(row for row in brokers if row["name"] == "microsoft-provider")[
+            "config"]["attribute.value"] == "microsoft"
+
+    admin.post.reset_mock()
+    admin.get.side_effect = [client, provider, brokers, [terms, *tokens]]
+    module.prepare_claims(admin, alias)
+    admin.post.assert_not_called()
+    admin.put.assert_not_called()
+    admin.delete.assert_not_called()
+
+
+def test_claims_preserve_conflicting_mapper(portal):
+    module = importlib.import_module("bootstrap_portal_provider")
+    admin = Mock()
+    spec = module.token_claim_mappers()[0]
+    admin.get.return_value = [{**spec, "config": {"claim.name": "different"}}]
+    with pytest.raises(portal.ConfigureError, match="Existing mapper differs"):
+        module.add_missing(admin, "/mappers", [spec])
+    admin.post.assert_not_called()
+    admin.put.assert_not_called()
+
+
+def test_provider_reports_native_failure(portal, monkeypatch, capsys):
+    module = importlib.import_module("bootstrap_portal_provider")
+    monkeypatch.setattr(sys, "argv", ["bootstrap_portal_provider.py", "google"])
+    monkeypatch.setenv("KC_BOOTSTRAP_ADMIN_USERNAME", "fixture")
+    monkeypatch.setenv("KC_BOOTSTRAP_ADMIN_PASSWORD", "fixture-private")
+    failure = module.ClosureSetupError("Native provisioning request unavailable")
+    monkeypatch.setattr(module.NativeAdmin, "login", Mock(side_effect=failure))
+    assert module.main() == 1
+    error = capsys.readouterr().err
+    assert str(failure) in error and "fixture-private" not in error
+
+
+def test_invalid_tenant_names_settings_without_values(portal):
+    module = importlib.import_module("bootstrap_portal_provider")
+    with pytest.raises(module.IdpMapError) as error:
+        module.microsoft_endpoints("invalid-private")
+    assert "KC_IDP_MICROSOFT_TENANT_ID" in str(error.value)
+    assert "KC_IDP_MICROSOFT_ALLOWED_TENANT_IDS" in str(error.value)
+    assert "invalid-private" not in str(error.value)
