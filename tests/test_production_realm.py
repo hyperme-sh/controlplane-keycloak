@@ -1,11 +1,14 @@
 """Production import cannot inherit fixture credentials or permissive redirects."""
+import json
 import runpy
+import sys
 from pathlib import Path
 
 import pytest
 
-render = runpy.run_path(str(Path(__file__).resolve().parents[1] /
-                           "keycloak" / "production_realm.py"))["render"]
+module = runpy.run_path(str(Path(__file__).resolve().parents[1] /
+                           "keycloak" / "production_realm.py"))
+render = module["render"]
 CALLBACKS = {
     "fyberlabs-web": "https://fyberlabs.com/auth/callback",
     "controlplane-frontend": "https://portal.hyperme.sh/api/auth/callback/keycloak",
@@ -76,3 +79,17 @@ def test_only_portal_maps_the_issuer_terms_timestamp():
             assert mapper["access.token.claim"] == "true"
         else:
             assert not terms
+
+
+def test_portal_only_bootstrap(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["production_realm.py", "--portal-only"])
+    module["main"]()
+    expected = render(CALLBACKS)
+    expected["clients"] = [client for client in expected["clients"]
+                           if client["clientId"] == "controlplane-frontend"]
+    assert json.loads(capsys.readouterr().out) == expected
+
+
+def test_partial_file_still_requires_all_sites():
+    with pytest.raises(ValueError, match="All four"):
+        render({"controlplane-frontend": CALLBACKS["controlplane-frontend"]})

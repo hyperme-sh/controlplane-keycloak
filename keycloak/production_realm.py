@@ -38,8 +38,12 @@ def validate_callback(client_id, value):
 def render(callbacks):
     if not isinstance(callbacks, dict) or set(callbacks) != set(SITES):
         raise ValueError("All four production site callbacks are required")
+    return _render(callbacks)
+
+
+def _render(callbacks):
     clients = []
-    for client_id in sorted(SITES):
+    for client_id in sorted(callbacks):
         value = callbacks[client_id]
         if client_id == "s3rch-web" and isinstance(value, list):
             redirects = [validate_callback(client_id, uri) for uri in value]
@@ -84,10 +88,17 @@ def render(callbacks):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("callbacks", type=Path)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("callbacks", type=Path, nargs="?")
+    source.add_argument("--portal-only", action="store_true",
+                        help="Bootstrap only the production Hypermesh Portal client")
     args = parser.parse_args()
     try:
-        print(json.dumps(render(json.loads(args.callbacks.read_text())), indent=2))
+        if args.portal_only:
+            realm = _render({"controlplane-frontend": "https://portal.hyperme.sh/api/auth/callback/keycloak"})
+        else:
+            realm = render(json.loads(args.callbacks.read_text()))
+        print(json.dumps(realm, indent=2))
     except (OSError, ValueError):
         parser.exit(2, "Production realm inputs refused\n")
 

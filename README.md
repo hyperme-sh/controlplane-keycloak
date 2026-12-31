@@ -212,6 +212,15 @@ python3 keycloak/account_types.py \
 Arguments are Keycloak user UUIDs. Omit either flag to skip that kind. The
 same user cannot be passed as both.
 
+### Bootstrap a new realm for Hypermesh alone
+
+Run `python3 keycloak/production_realm.py --portal-only` to print a clean
+realm with only the disabled `controlplane-frontend` client, its production
+Portal callback and the terms mapper. This offline command creates no users
+or brokers. Use it for a new realm only. The existing four-site command
+still takes a callbacks JSON file. A new realm still needs the Microsoft
+template before the next step.
+
 ### Prepare the production Portal Microsoft registration
 
 The private issuer owner runs `python3 keycloak/stage_hypermesh_broker.py`
