@@ -626,13 +626,17 @@ def test_automatic_portal_setup_survives_restart(tmp_path_factory):
         before = read_portal()
         admin.canary_container.restart(timeout=30)
         deadline = time.monotonic() + 180
+        last_result = "no response"
         while time.monotonic() < deadline:
             try:
-                if transport.get("/realms/controlplane/.well-known/openid-configuration").status_code == 200:
+                response = transport.get("/realms/controlplane/.well-known/openid-configuration")
+                if response.status_code == 200:
                     break
-            except httpx.TransportError:
-                pass
+                last_result = f"HTTP {response.status_code}"
+            except httpx.TransportError as exc:
+                # The listener may still be offline while the container restarts.
+                last_result = type(exc).__name__
             time.sleep(1)
         else:
-            pytest.fail("Portal realm did not return after restart")
+            pytest.fail(f"Portal realm did not return after restart ({last_result})")
         assert read_portal() == before
