@@ -251,8 +251,9 @@ After staging the providers and before activation, run
 in the private owner environment. Repeat for each other Portal registration
 in use (`google`, `github` or `microsoft`). This mode uses admin access only.
 It adds missing broker mappers for the selected alias and token mappers
-for the Portal client. A conflicting named mapper is reported and left
-unchanged. The dedicated Microsoft alias keeps the canonical `microsoft`
+for the Portal client. Both sets are checked for conflicts before the first
+write. If a request fails during creation, rerun to add the remaining
+mappers. The dedicated Microsoft alias keeps the canonical `microsoft`
 provider value. This does not edit terms, logout settings, users, provider
 credentials or activation. Organization binding remains with the application.
 
