@@ -1,6 +1,7 @@
 """Actual Keycloak provisioning in a disposable realm; never a deployed provider."""
 
 import importlib.util
+from contextlib import contextmanager
 import uuid
 from xml.etree import ElementTree
 from pathlib import Path
@@ -25,6 +26,12 @@ KEYCLOAK_IMAGE = "quay.io/keycloak/keycloak@" + pin.findtext("{*}keycloak.digest
 
 @pytest.fixture(scope="module")
 def provider(tmp_path_factory):
+    with disposable_issuer(tmp_path_factory, {}) as issuer:
+        yield issuer
+
+
+@contextmanager
+def disposable_issuer(tmp_path_factory, settings):
     # No configured provider, credentials, host port or persistent volume is used.
     # Missing Docker is a failure in this explicit native lane, never a skip.
     import os,ssl,ipaddress,socket
@@ -64,7 +71,7 @@ def provider(tmp_path_factory):
         container = client.containers.run(KEYCLOAK_IMAGE,
             command=["start-dev", "--https-port=8443", "--https-certificate-file=/tmp/startup-cert.pem",
                      "--https-certificate-key-file=/tmp/startup-key.pem", "--hostname-strict=false"],
-            environment={"KC_BOOTSTRAP_ADMIN_USERNAME": "closure-provision-admin",
+            environment={**settings, "KC_BOOTSTRAP_ADMIN_USERNAME": "closure-provision-admin",
                          "KC_BOOTSTRAP_ADMIN_PASSWORD": secret},
             extra_hosts={"host.docker.internal":"host-gateway"},
             ports={"8443/tcp": ("127.0.0.1", canary_port)},
@@ -596,3 +603,36 @@ def test_portal_terms_are_session_scoped(provider, monkeypatch):
     finally:
         transport.cookies.clear()
         transport.delete("/admin/realms/controlplane", headers=headers).raise_for_status()
+
+
+def test_automatic_portal_setup_survives_restart(tmp_path_factory):
+    settings = {"HYPERMESH_PORTAL_RECONCILE": "true", "PORTAL_MICROSOFT_TENANT": "common",
+                "PORTAL_MICROSOFT_WORK_DIRECTORIES": str(uuid.uuid4()), "KC_DB_POOL_MAX_SIZE": "2"}
+    for key in ("MICROSOFT_HYPERME", "GOOGLE", "GITHUB"):
+        for suffix in ("CLIENT_ID", "CLIENT_SECRET"):
+            settings[f"KC_IDP_{key}_{suffix}"] = uuid.uuid4().hex
+    with disposable_issuer(tmp_path_factory, settings) as (admin, transport, base, _):
+        def read_portal():
+            scoped = setup.NativeAdmin(base, "controlplane", admin.canary_reauthenticate())
+            client, = scoped.get("/clients?clientId=controlplane-frontend")
+            assert client["enabled"] and client["publicClient"]
+            assert "https://portal.hyperme.sh/api/auth/callback/keycloak" in client["redirectUris"]
+            assert scoped.get("/authentication/required-actions/hypermesh-portal-terms-v1")["enabled"]
+            providers = scoped.get("/identity-provider/instances")
+            assert {item["alias"] for item in providers if item["enabled"]} == {
+                "microsoft-hyperme", "github", "google"}
+            return client["id"], {item["alias"]: item["internalId"] for item in providers}
+
+        before = read_portal()
+        admin.canary_container.restart(timeout=30)
+        deadline = time.monotonic() + 180
+        while time.monotonic() < deadline:
+            try:
+                if transport.get("/realms/controlplane/.well-known/openid-configuration").status_code == 200:
+                    break
+            except httpx.TransportError:
+                pass
+            time.sleep(1)
+        else:
+            pytest.fail("Portal realm did not return after restart")
+        assert read_portal() == before

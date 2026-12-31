@@ -30,7 +30,7 @@ class PortalStartupTest {
         String directory = "00000000-0000-4000-8000-000000000001";
         PortalStartup.bind(rep, Map.of("KC_IDP_MICROSOFT_HYPERME_CLIENT_ID", "dedicated",
                 "KC_IDP_MICROSOFT_HYPERME_CLIENT_SECRET", "fixture",
-                "PORTAL_MICROSOFT_WORK_DIRECTORIES", directory));
+                "PORTAL_MICROSOFT_TENANT", "common", "PORTAL_MICROSOFT_WORK_DIRECTORIES", directory));
         assertEquals("dedicated", rep.getConfig().get("clientId"));
         assertTrue(rep.getConfig().get("issuer").contains("/" + directory + "/v2.0"));
     }

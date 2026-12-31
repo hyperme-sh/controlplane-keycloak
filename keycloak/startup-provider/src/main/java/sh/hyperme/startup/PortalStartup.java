@@ -111,6 +111,9 @@ final class PortalStartup {
         config.put("clientId", required(env, prefix + "_CLIENT_ID").strip());
         config.put("clientSecret", required(env, prefix + "_CLIENT_SECRET"));
         if ("microsoft-hyperme".equals(rep.getAlias())) {
+            String tenant = required(env, "PORTAL_MICROSOFT_TENANT");
+            String prefixUrl = "https://login.microsoftonline.com/";
+            config.replaceAll((key, value) -> value.replace(prefixUrl + "common/", prefixUrl + tenant + "/"));
             for (String directory : required(env, "PORTAL_MICROSOFT_WORK_DIRECTORIES").split(",")) {
                 config.merge("issuer", "https://login.microsoftonline.com/" + java.util.UUID.fromString(directory)
                         + "/v2.0", (a, b) -> a + "," + b);
