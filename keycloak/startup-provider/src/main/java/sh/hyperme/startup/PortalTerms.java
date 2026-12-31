@@ -6,6 +6,11 @@ import org.keycloak.services.messages.Messages;
 
 /** Evaluate after local or broker authentication, including returning SSO users. */
 public final class PortalTerms extends TermsAndConditions {
+    @Override public void postInit(org.keycloak.models.KeycloakSessionFactory factory) {
+        super.postInit(factory);
+        PortalStartup.register(factory);
+    }
+
     static final String ACTION = "hypermesh-portal-terms-v1";
     static final String ATTRIBUTE = "hypermesh_portal_terms_v1";
 

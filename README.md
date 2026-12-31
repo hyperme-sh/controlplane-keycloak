@@ -608,3 +608,16 @@ setting or report a fixed reason such as `Provider link changed`. Unexpected
 parser errors stay generic. No identifiers or private values are printed.
 It checks only the supplied links and does not authenticate a browser or
 establish ownership of a newly added identity.
+
+### Automatic production Portal setup
+
+The production ACA tag rollout sets `HYPERMESH_PORTAL_RECONCILE=true`.
+The image build packages the public Portal client, terms profile, provider
+templates and claim mappers from the Python tooling. After native migration
+the Keycloak startup provider applies these in one transaction. It creates a
+missing realm or updates the Portal part of an existing one. It enables the
+client and shows Google, GitHub and Microsoft (Hypermesh) on the realm login
+page. The shared Microsoft registration and user links remain unchanged.
+Provider credentials come from the runtime environment. No bootstrap admin
+or separate CLI invocation is needed. An image rollback does not undo realm
+changes. Without the production setting the provider skips reconciliation.
