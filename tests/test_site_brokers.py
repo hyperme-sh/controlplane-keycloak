@@ -133,3 +133,48 @@ def test_private_owner_does_not_replace_conflicting_registration(portal):
         portal.stage(admin)
     admin.post.assert_not_called()
     admin.put.assert_not_called()
+
+
+@pytest.mark.parametrize("alias,kind", [("microsoft", "oidc"), ("github", "github"), ("google", "google")])
+def test_bootstrap_one_base_provider(portal, monkeypatch, capsys, alias, kind):
+    module = importlib.import_module("bootstrap_portal_provider")
+    monkeypatch.setenv(f"KC_IDP_{alias.upper()}_CLIENT_ID", "base-client")
+    monkeypatch.setenv(f"KC_IDP_{alias.upper()}_CLIENT_SECRET", "base-private")
+    monkeypatch.setenv("KC_IDP_MICROSOFT_TENANT_ID", "consumers")
+    admin = Mock()
+    saved = {"alias": alias, "providerId": kind, "enabled": False, "hideOnLogin": True,
+             "config": {"clientId": "base-client"}}
+    admin.get.side_effect = [portal_client(), [], saved]
+    module.bootstrap(admin, alias)
+    admin.post.assert_called_once()
+    path, row = admin.post.call_args.args
+    assert path == portal.PROVIDERS
+    assert row["alias"] == alias and row["providerId"] == kind
+    assert row["enabled"] is False and row["hideOnLogin"] is True
+    assert row["trustEmail"] is False
+    assert row["config"]["clientId"] == "base-client"
+    assert row["config"]["clientSecret"] == "base-private"
+    assert "${" not in str(row)
+    if alias == "microsoft":
+        assert "/consumers/" in row["config"]["authorizationUrl"]
+        assert row["config"]["validateSignature"] == "true"
+    assert "private" not in capsys.readouterr().out
+
+
+def test_bootstrap_preserves_existing_provider(portal):
+    module = importlib.import_module("bootstrap_portal_provider")
+    admin = Mock()
+    admin.get.side_effect = [portal_client(), [{"alias": "google", "enabled": True}]]
+    module.bootstrap(admin, "google")
+    admin.post.assert_not_called()
+    admin.put.assert_not_called()
+
+
+def test_bootstrap_does_not_use_dedicated_credentials(portal, monkeypatch):
+    module = importlib.import_module("bootstrap_portal_provider")
+    monkeypatch.delenv("KC_IDP_MICROSOFT_CLIENT_ID", raising=False)
+    admin = Mock()
+    admin.get.side_effect = [portal_client(), []]
+    with pytest.raises(portal.ConfigureError, match="KC_IDP_MICROSOFT_CLIENT_ID"):
+        module.bootstrap(admin, "microsoft")
+    admin.post.assert_not_called()
