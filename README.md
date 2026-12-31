@@ -259,6 +259,18 @@ mappers. The dedicated Microsoft alias keeps the canonical `microsoft`
 provider value. This does not edit terms, logout settings, users, provider
 credentials or activation. Organization binding remains with the application.
 
+### Activate a staged Portal provider
+
+After staging and checking account continuity, the private issuer owner
+can run `python3 keycloak/activate_portal_provider.py microsoft-hyperme`
+or select `google` or `github`. Use the same registration ID and secret
+as staging. The command prepares claim mappings and writes the runtime
+secret when enabling the provider. Existing user links are untouched.
+A hidden provider accepts an explicit provider hint. Visibility remains
+unchanged unless the owner adds `--show-on-login`, which exposes the
+button to **all clients in the realm**. Google and GitHub are shared
+registrations. The shared Microsoft registration is never selected.
+
 ### Hypermesh Portal terms on a shared production issuer
 
 The production realm renderer maps the issuer timestamp only on
