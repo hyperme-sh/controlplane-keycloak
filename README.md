@@ -558,3 +558,19 @@ an unexpected issuer. The separate `--prepare` invocation uses the existing owne
 administrator token file.
 
 Use the Keycloak 26.8.4 OCI index for the matching startup provider.
+
+### Check existing Hypermesh account links
+
+The private issuer owner can run `python3 keycloak/check_hypermesh_links.py`
+with the same administrator environment as broker staging. Supply one JSON
+object on private standard input. Use `previous_sub` and `current_sub` from
+the owner's verified Portal sign-ins for the same realm and client. Set
+`links` to the prior mapping of provider aliases to exact federated `userId`
+strings for that account. Keep these inputs inside the owner runtime.
+
+The check reads the original account and its federated identities. It
+requires the same enabled account and each supplied link, even when a
+new alias was added. A matching email or display name cannot replace a
+link. It reports only success or failure and never repairs accounts.
+It checks only the supplied links and does not authenticate a browser or
+establish ownership of a newly added identity.
