@@ -240,6 +240,31 @@ def open_test_registration(admin: AdminClient) -> None:
     print("  test-plane registration open")
 
 
+def disabled_site_broker(template: dict[str, Any], provider: str, site: str,
+                         client_id: str, secret: str) -> dict[str, Any]:
+    """Build a disabled alias without copying the template credentials or mappings."""
+    alias = f"{provider}-{site}"
+    expected_provider = "oidc" if provider == "microsoft" else provider
+    if template.get("providerId") != expected_provider:
+        raise ConfigureError(f"Site broker template type differs: {provider}")
+    config_keys = {
+        "authorizationUrl", "clientAuthMethod", "defaultScope", "issuer",
+        "jwksUrl", "logoutUrl", "pkceEnabled", "pkceMethod", "prompt",
+        "syncMode", "tokenUrl", "useJwksUrl", "userInfoUrl", "validateSignature",
+    }
+    config = {key: value for key, value in template.get("config", {}).items()
+              if key in config_keys}
+    config.update(clientId=client_id, clientSecret=secret)
+    return {
+        "alias": alias, "displayName": f"{provider.title()} ({site})",
+        "providerId": expected_provider, "enabled": False, "hideOnLogin": True,
+        "authenticateByDefault": False, "storeToken": False,
+        "addReadTokenRoleOnCreate": False, "trustEmail": False,
+        "firstBrokerLoginFlowAlias": template["firstBrokerLoginFlowAlias"],
+        "config": config,
+    }
+
+
 def prepare_site_brokers(admin: AdminClient) -> None:
     """Stage new aliases without enabling sign-in or changing existing links."""
     pairs = [(provider, site) for provider in ("microsoft", "github", "google")
@@ -265,25 +290,7 @@ def prepare_site_brokers(admin: AdminClient) -> None:
         template = _provider(admin, provider)
         if template is None:
             raise ConfigureError(f"Site broker template missing: {provider}")
-        expected_provider = "oidc" if provider == "microsoft" else provider
-        if template.get("providerId") != expected_provider:
-            raise ConfigureError(f"Site broker template type differs: {provider}")
-        config_keys = {
-            "authorizationUrl", "clientAuthMethod", "defaultScope", "issuer",
-            "jwksUrl", "logoutUrl", "pkceEnabled", "pkceMethod", "prompt",
-            "syncMode", "tokenUrl", "useJwksUrl", "userInfoUrl", "validateSignature",
-        }
-        config = {key: value for key, value in template.get("config", {}).items()
-                  if key in config_keys}
-        config.update(clientId=client_id, clientSecret=secret)
-        pending.append({
-            "alias": alias, "displayName": f"{provider.title()} ({site})",
-            "providerId": expected_provider, "enabled": False, "hideOnLogin": True,
-            "authenticateByDefault": False, "storeToken": False,
-            "addReadTokenRoleOnCreate": False, "trustEmail": False,
-            "firstBrokerLoginFlowAlias": template["firstBrokerLoginFlowAlias"],
-            "config": config,
-        })
+        pending.append(disabled_site_broker(template, provider, site, client_id, secret))
     for provider in pending:
         admin.post("/identity-provider/instances", provider)
         print(f"  staged disabled {provider['alias']} broker")

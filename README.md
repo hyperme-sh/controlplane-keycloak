@@ -212,6 +212,21 @@ python3 keycloak/account_types.py \
 Arguments are Keycloak user UUIDs. Omit either flag to skip that kind. The
 same user cannot be passed as both.
 
+### Prepare the production Portal Microsoft registration
+
+The private issuer owner runs `python3 keycloak/stage_hypermesh_broker.py`
+against the existing controlplane realm with its configured administrator
+environment. Resolve the two [Infra references](https://github.com/FyberLabs/infra/blob/main/docs/operations/plane-auth-production.md#prepare-hypermesh-portal-sign-in)
+inside the owner runtime as `KC_IDP_MICROSOFT_HYPERME_CLIENT_ID` and
+`KC_IDP_MICROSOFT_HYPERME_CLIENT_SECRET`. Keep the shared registrations.
+
+The command checks the production Portal callback and stages a hidden,
+disabled `microsoft-hyperme` alias using the existing Microsoft OIDC
+template. It leaves an existing matching registration unchanged, including
+after activation. It does not modify Google, GitHub, user links, client
+mappers or realm defaults. Keep this step separate from the lab broker
+refresh, which also reconciles age confirmation across clients.
+
 ### Hypermesh Portal terms on a shared production issuer
 
 The production realm renderer maps the issuer timestamp only on
