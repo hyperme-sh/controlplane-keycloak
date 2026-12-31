@@ -608,3 +608,12 @@ setting or report a fixed reason such as `Provider link changed`. Unexpected
 parser errors stay generic. No identifiers or private values are printed.
 It checks only the supplied links and does not authenticate a browser or
 establish ownership of a newly added identity.
+
+### Add Portal to an existing production realm
+
+In the private issuer admin environment with the terms provider installed,
+run `python3 keycloak/portal_client.py`. This creates a missing public PKCE
+client disabled, adds missing production callback and logout URLs, and
+reconciles Portal terms. Existing client enablement and other URLs remain
+unchanged. After broker setup, the owner can run the same command with
+`--activate` to enable the client. This does not enable any broker.
