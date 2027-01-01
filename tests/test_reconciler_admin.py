@@ -152,6 +152,15 @@ class FakeMasterAdmin:
         raise AssertionError(path)
 
     def delete(self, path: str, payload=None):
+        if path.startswith("/clients/") and path.count("/") == 2:
+            client_uuid = path.split("/")[2]
+            remove_keys = [key for key, client in self.clients.items() if client["id"] == client_uuid]
+            for key in remove_keys:
+                del self.clients[key]
+            self.default_scope_links.pop(client_uuid, None)
+            self.scope_mappings.pop(client_uuid, None)
+            self.scope_inventory.pop(client_uuid, None)
+            return None
         if path.endswith("/role-mappings/realm"):
             user = path.split("/")[2]
             self.realm_mappings[user] = []
@@ -321,6 +330,25 @@ def test_apply_rejects_unsafe_shared_scope_before_linking():
         raise AssertionError("expected failure")
     except RuntimeError as err:
         assert "role-emitting protocol mappers" in str(err)
+    assert R["CLIENT_ID"] not in admin.clients
+
+
+def test_apply_discards_fresh_client_when_linked_scope_audit_fails():
+    class InheritsUnexpectedScope(FakeMasterAdmin):
+        def post(self, path: str, payload):
+            super().post(path, payload)
+            self.client_scopes["roles"] = {"id": "scope-roles", "name": "roles"}
+            self.scope_grants.setdefault("scope-roles", {"realmMappings": [], "clientMappings": {}})
+            self.scope_mappers.setdefault("scope-roles", [])
+            self.default_scope_links["reconciler-id"].append(dict(self.client_scopes["roles"]))
+
+    admin = InheritsUnexpectedScope()
+    try:
+        R["apply"](admin, [_jwk("kid")])
+        raise AssertionError("expected failure")
+    except RuntimeError as err:
+        assert "unexpected default client scopes" in str(err)
+    assert R["CLIENT_ID"] not in admin.clients
 
 
 def test_apply_rerun_accepts_keycloak_service_account_scope():

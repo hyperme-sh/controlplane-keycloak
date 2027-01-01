@@ -393,6 +393,21 @@ def _client_scope_ids(admin: MasterAdmin) -> dict[str, str]:
     return ids
 
 
+def _preflight_provision_scopes(admin: MasterAdmin) -> None:
+    """Fail before creating a credentialed client if shared scopes are unsafe."""
+    for scope_id in _client_scope_ids(admin).values():
+        _assert_client_scope_safe(admin, scope_id)
+    catalog = _rows(admin.get("/client-scopes"))
+    for item in catalog:
+        if item.get("name") == "service_account" and item.get("id"):
+            _assert_client_scope_safe(admin, str(item["id"]))
+            break
+
+
+def _discard_provisioned_client(admin: MasterAdmin, client_uuid: str) -> None:
+    admin.delete("/clients/" + quote(client_uuid, safe=""), None)
+
+
 def _assert_client_scope_safe(admin: MasterAdmin, scope_id: str) -> None:
     path = "/client-scopes/" + quote(scope_id, safe="")
     grants = admin.get(path + "/scope-mappings")
@@ -505,44 +520,58 @@ def apply(admin: MasterAdmin, public_keys: list[dict[str, Any]], *, client_id: s
     realm_client_id = TARGET_REALM + REALM_CLIENT_SUFFIX
     if _client(admin, realm_client_id) is None:
         raise ReconcilerAdminError(f"{TARGET_REALM} realm is not registered in master yet")
+    _preflight_provision_scopes(admin)
     spec = client_spec(public_keys, client_id=client_id)
     existing = _client(admin, client_id)
     adopted_existing = existing is not None
-    if not adopted_existing:
-        admin.post("/clients", spec)
+    created_fresh = False
+    client_uuid: str | None = None
+    try:
+        if not adopted_existing:
+            admin.post("/clients", spec)
+            created_fresh = True
         existing = _client(admin, client_id)
-    if existing is None or not existing.get("id"):
-        raise ReconcilerAdminError("Reconciler client creation failed")
-    client_uuid = existing["id"]
-    if adopted_existing:
-        assert_reconciler_grants_adoptable(admin, client_uuid, realm_client_id, client=existing)
-    patch: dict[str, Any] = {}
-    for field in (
-        "enabled",
-        "publicClient",
-        "bearerOnly",
-        "consentRequired",
-        "clientAuthenticatorType",
-        "serviceAccountsEnabled",
-        "standardFlowEnabled",
-        "implicitFlowEnabled",
-        "directAccessGrantsEnabled",
-        "fullScopeAllowed",
-        "authorizationServicesEnabled",
-    ):
-        if existing.get(field) != spec[field]:
-            patch[field] = spec[field]
-    current_attrs = existing.get("attributes") or {}
-    desired_attrs = spec["attributes"]
-    attrs = {key: value for key, value in desired_attrs.items() if current_attrs.get(key) != value}
-    if attrs:
-        patch["attributes"] = {**current_attrs, **attrs}
-    if patch:
-        admin.put("/clients/" + quote(client_uuid, safe=""), {**existing, **patch})
-    _ensure_default_client_scopes(admin, client_uuid)
-    ensure_service_account_roles(admin, client_uuid, realm_client_id)
-    _audit_linked_default_scopes(admin, client_uuid)
-    return client_uuid
+        if existing is None or not existing.get("id"):
+            raise ReconcilerAdminError("Reconciler client creation failed")
+        client_uuid = str(existing["id"])
+        if adopted_existing:
+            assert_reconciler_grants_adoptable(admin, client_uuid, realm_client_id, client=existing)
+        patch: dict[str, Any] = {}
+        for field in (
+            "enabled",
+            "publicClient",
+            "bearerOnly",
+            "consentRequired",
+            "clientAuthenticatorType",
+            "serviceAccountsEnabled",
+            "standardFlowEnabled",
+            "implicitFlowEnabled",
+            "directAccessGrantsEnabled",
+            "fullScopeAllowed",
+            "authorizationServicesEnabled",
+        ):
+            if existing.get(field) != spec[field]:
+                patch[field] = spec[field]
+        current_attrs = existing.get("attributes") or {}
+        desired_attrs = spec["attributes"]
+        attrs = {key: value for key, value in desired_attrs.items() if current_attrs.get(key) != value}
+        if attrs:
+            patch["attributes"] = {**current_attrs, **attrs}
+        if patch:
+            admin.put("/clients/" + quote(client_uuid, safe=""), {**existing, **patch})
+        _ensure_default_client_scopes(admin, client_uuid)
+        ensure_service_account_roles(admin, client_uuid, realm_client_id)
+        _audit_linked_default_scopes(admin, client_uuid)
+        return client_uuid
+    except ReconcilerAdminError:
+        if created_fresh:
+            discard_uuid = client_uuid
+            if discard_uuid is None:
+                leftover = _client(admin, client_id)
+                discard_uuid = str(leftover["id"]) if leftover and leftover.get("id") else None
+            if discard_uuid:
+                _discard_provisioned_client(admin, discard_uuid)
+        raise
 
 
 def provision_enabled(env: dict[str, str] | None = None) -> bool:
