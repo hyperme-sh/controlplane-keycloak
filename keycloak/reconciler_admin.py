@@ -179,11 +179,53 @@ def _realm_role(admin: MasterAdmin, realm_client_id: str, role_name: str) -> dic
     return role
 
 
-def ensure_service_account_roles(admin: MasterAdmin, client_uuid: str, realm_client_id: str) -> None:
+def _service_account_subject(admin: MasterAdmin, client_uuid: str) -> str:
     service = admin.get("/clients/" + quote(client_uuid, safe="") + "/service-account-user")
     subject = service.get("id") if isinstance(service, dict) else None
     if not subject:
         raise ReconcilerAdminError("Reconciler service account unavailable")
+    return subject
+
+
+def assert_reconciler_grants_adoptable(admin: MasterAdmin, client_uuid: str, realm_client_id: str) -> None:
+    """Refuse credential rotation when an existing reconciler carries excess grants."""
+    subject = _service_account_subject(admin, client_uuid)
+    realm_client = _client(admin, realm_client_id)
+    assert realm_client and realm_client.get("id")
+    role = _realm_role(admin, realm_client_id, MANAGE_CLIENTS)
+    wanted = {role["id"]}
+    role_path = (
+        "/users/"
+        + quote(subject, safe="")
+        + "/role-mappings/clients/"
+        + quote(realm_client["id"], safe="")
+    )
+    assigned = {item.get("id") for item in _rows(admin.get(role_path))}
+    if assigned - wanted:
+        raise ReconcilerAdminError("Reconciler client has unexpected master-realm admin roles")
+    scope_path = (
+        "/clients/"
+        + quote(client_uuid, safe="")
+        + "/scope-mappings/clients/"
+        + quote(realm_client["id"], safe="")
+    )
+    scoped = {item.get("id") for item in _rows(admin.get(scope_path))}
+    if scoped - wanted:
+        raise ReconcilerAdminError("Reconciler client has unexpected master-realm role scopes")
+    inventory = admin.get("/users/" + quote(subject, safe="") + "/role-mappings")
+    client_maps = inventory.get("clientMappings") if isinstance(inventory, dict) else {}
+    if not isinstance(client_maps, dict):
+        raise ReconcilerAdminError("Reconciler role inventory unavailable")
+    if set(client_maps) - {realm_client_id}:
+        raise ReconcilerAdminError("Reconciler client has admin roles outside controlplane-realm")
+    mapping = client_maps.get(realm_client_id, {})
+    effective = {item.get("name") for item in _rows(mapping.get("mappings", []))}
+    if effective and effective != {MANAGE_CLIENTS}:
+        raise ReconcilerAdminError("Reconciler client effective grants differ from manage-clients only")
+
+
+def ensure_service_account_roles(admin: MasterAdmin, client_uuid: str, realm_client_id: str) -> None:
+    subject = _service_account_subject(admin, client_uuid)
     realm_client = _client(admin, realm_client_id)
     assert realm_client and realm_client.get("id")
     role = _realm_role(admin, realm_client_id, MANAGE_CLIENTS)
@@ -236,12 +278,15 @@ def apply(admin: MasterAdmin, public_keys: list[dict[str, Any]], *, client_id: s
         raise ReconcilerAdminError(f"{TARGET_REALM} realm is not registered in master yet")
     spec = client_spec(public_keys, client_id=client_id)
     existing = _client(admin, client_id)
-    if existing is None:
+    adopted_existing = existing is not None
+    if not adopted_existing:
         admin.post("/clients", spec)
         existing = _client(admin, client_id)
     if existing is None or not existing.get("id"):
         raise ReconcilerAdminError("Reconciler client creation failed")
     client_uuid = existing["id"]
+    if adopted_existing:
+        assert_reconciler_grants_adoptable(admin, client_uuid, realm_client_id)
     patch: dict[str, Any] = {}
     for field in (
         "enabled",

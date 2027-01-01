@@ -109,6 +109,25 @@ def test_apply_creates_private_key_jwt_client_with_manage_clients_only():
     ]
 
 
+def test_apply_preflights_excess_grants_before_patch():
+    admin = FakeMasterAdmin()
+    admin.clients[R["CLIENT_ID"]] = {
+        "id": "reconciler-id",
+        "clientId": R["CLIENT_ID"],
+        "clientAuthenticatorType": "client-secret",
+    }
+    admin.mappings["svc-spanopticon-reconciler"] = [
+        {"id": "role-manage", "name": "manage-clients"},
+        {"id": "extra-role", "name": "manage-realm"},
+    ]
+    try:
+        R["apply"](admin, [_jwk("kid")])
+        raise AssertionError("expected failure")
+    except RuntimeError as err:
+        assert "unexpected master-realm admin roles" in str(err)
+    assert "jwks.string" not in str(admin.clients[R["CLIENT_ID"]].get("attributes", {}))
+
+
 def test_apply_strips_default_master_realm_role_from_service_account():
     admin = FakeMasterAdmin()
     admin.realm_mappings["svc-spanopticon-reconciler"] = [{"id": "default-master", "name": "default-roles-master"}]

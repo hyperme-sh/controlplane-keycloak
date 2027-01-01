@@ -73,6 +73,8 @@ def key_related_patch(observed: dict[str, Any], public_keys: list[dict[str, Any]
     """Return only the fields the reconciler should change on an existing client."""
     desired = merge_client_auth(observed, public_keys)
     patch: dict[str, Any] = {}
+    if observed.get("publicClient") != desired["publicClient"]:
+        patch["publicClient"] = desired["publicClient"]
     if observed.get("clientAuthenticatorType") != desired["clientAuthenticatorType"]:
         patch["clientAuthenticatorType"] = desired["clientAuthenticatorType"]
     wanted_attrs = desired["attributes"]

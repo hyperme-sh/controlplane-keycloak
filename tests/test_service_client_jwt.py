@@ -42,3 +42,9 @@ def test_key_related_patch_preserves_unrelated_fields():
     assert patch["clientAuthenticatorType"] == "client-jwt"
     assert patch["attributes"]["custom"] == "value"
     assert "protocolMappers" not in patch
+
+
+def test_key_related_patch_sets_confidential_client():
+    observed = {"clientId": "svc-demo", "publicClient": True, "clientAuthenticatorType": "client-secret"}
+    patch = S["key_related_patch"](observed, [_jwk("kid")])
+    assert patch["publicClient"] is False
