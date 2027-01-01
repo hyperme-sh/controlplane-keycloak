@@ -32,7 +32,7 @@ def normalize_public_jwk(jwk: dict[str, Any]) -> dict[str, str]:
     if not isinstance(jwk, dict):
         raise ServiceClientJwtError("Each public JWK must be an object")
     kid = jwk.get("kid")
-    if not isinstance(kid, str) or not kid or len(kid) > 128 or re.search(r"[\s\"\\\\]", kid):
+    if not isinstance(kid, str) or not kid or len(kid) > 128 or re.search(r'[\s"\\]', kid):
         raise ServiceClientJwtError("Each public JWK needs a distinct kid")
     for field in REQUIRED_JWK_FIELDS:
         if field not in jwk:

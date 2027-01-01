@@ -51,6 +51,9 @@ class MasterAdmin:
     def put(self, path: str, payload: Any) -> Any:
         return _json("PUT", self.root + path, token=self.token, payload=payload)
 
+    def delete(self, path: str, payload: Any | None = None) -> Any:
+        return _json("DELETE", self.root + path, token=self.token, payload=payload)
+
 
 def _json(method: str, url: str, *, token: str, payload: Any = None, form: dict[str, str] | None = None) -> Any:
     headers: dict[str, str] = {}
@@ -196,10 +199,26 @@ def ensure_service_account_roles(admin: MasterAdmin, client_uuid: str, realm_cli
         raise ReconcilerAdminError("Reconciler client has unexpected master-realm admin roles")
     if assigned != wanted:
         admin.post(role_path, [role])
-    inventory = admin.get("/users/" + quote(subject, safe="") + "/role-mappings")
-    realm_maps = _rows(inventory.get("realmMappings", [])) if isinstance(inventory, dict) else []
+    scope_path = (
+        "/clients/"
+        + quote(client_uuid, safe="")
+        + "/scope-mappings/clients/"
+        + quote(realm_client["id"], safe="")
+    )
+    scoped = {item.get("id") for item in _rows(admin.get(scope_path))}
+    wanted_scope = {role["id"]}
+    if scoped - wanted_scope:
+        raise ReconcilerAdminError("Reconciler client has unexpected master-realm role scopes")
+    if scoped != wanted_scope:
+        admin.post(scope_path, [role])
+    realm_role_path = "/users/" + quote(subject, safe="") + "/role-mappings/realm"
+    realm_maps = _rows(admin.get(realm_role_path))
+    if realm_maps:
+        admin.delete(realm_role_path, realm_maps)
+        realm_maps = _rows(admin.get(realm_role_path))
     if realm_maps:
         raise ReconcilerAdminError("Reconciler service account must have no realm roles")
+    inventory = admin.get("/users/" + quote(subject, safe="") + "/role-mappings")
     client_maps = inventory.get("clientMappings") if isinstance(inventory, dict) else {}
     if not isinstance(client_maps, dict):
         raise ReconcilerAdminError("Reconciler role inventory unavailable")
@@ -274,8 +293,11 @@ def main() -> int:
         public_keys = read_public_jwks()
         base = admin_endpoint()
         token = _admin_token(base, username, password)
+        client_id = os.environ.get("SPANOPTICON_RECONCILER_CLIENT_ID", CLIENT_ID).strip()
+        if not client_id:
+            raise ReconcilerAdminError("Missing SPANOPTICON_RECONCILER_CLIENT_ID")
         admin = MasterAdmin(base, token)
-        apply(admin, public_keys)
+        apply(admin, public_keys, client_id=client_id)
     except (ReconcilerAdminError, ServiceClientJwtError) as err:
         print(str(err), file=sys.stderr)
         return 1

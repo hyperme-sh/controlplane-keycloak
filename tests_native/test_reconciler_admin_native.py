@@ -8,7 +8,6 @@ from pathlib import Path
 
 import jwt
 import pytest
-from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,11 +55,7 @@ def _client_assertion(private, client_id: str, token_url: str, kid: str) -> str:
 @pytest.fixture(scope="module")
 def reconciler_fixture(tmp_path_factory):
     reconciler_private, public = _es384_pair("primary")
-    settings = {
-        "SPANOPTICON_RECONCILER_ADMIN_PROVISION": "true",
-        "SPANOPTICON_RECONCILER_PUBLIC_JWKS": json.dumps({"keys": [public]}),
-    }
-    with disposable_issuer(tmp_path_factory, settings) as (admin, transport, base, _):
+    with disposable_issuer(tmp_path_factory, {}) as (admin, transport, base, _):
         transport.post(
             "/admin/realms",
             headers={"Authorization": "Bearer " + admin.token},

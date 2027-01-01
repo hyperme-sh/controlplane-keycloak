@@ -24,6 +24,8 @@ import org.keycloak.models.utils.KeycloakModelUtils;
 import org.keycloak.models.utils.PostMigrationEvent;
 import org.keycloak.models.utils.RepresentationToModel;
 import org.keycloak.representations.idm.ClientRepresentation;
+import org.keycloak.services.managers.ClientManager;
+import org.keycloak.services.managers.RealmManager;
 import org.keycloak.util.JsonSerialization;
 
 /** Idempotently provision the master-realm reconciler admin client. */
@@ -65,8 +67,11 @@ final class ReconcilerAdminStartup {
         } else {
             updateClient(client, keys);
         }
+        var clientManager = new ClientManager(new RealmManager(session));
+        if (session.users().getServiceAccount(client) == null) clientManager.enableServiceAccount(client);
         RoleModel manageClients = realmClient.getRole(MANAGE_CLIENTS);
         if (manageClients == null) throw new IllegalStateException("manage-clients unavailable on " + realmClientId);
+        enforceClientScope(client, manageClients);
         UserModel serviceAccount = session.users().getServiceAccount(client);
         if (serviceAccount == null) throw new IllegalStateException("Reconciler service account unavailable");
         enforceRoles(serviceAccount, manageClients);
@@ -128,6 +133,18 @@ final class ReconcilerAdminStartup {
             return JsonSerialization.writeValueAsString(Map.of("keys", keys));
         } catch (IOException e) {
             throw new IllegalStateException("Cannot encode reconciler JWKS", e);
+        }
+    }
+
+    static void enforceClientScope(ClientModel client, RoleModel manageClients) {
+        for (RoleModel role : client.getScopeMappingsStream().toList()) {
+            if (!manageClients.equals(role)) client.deleteScopeMapping(role);
+        }
+        if (!client.hasDirectScope(manageClients)) client.addScopeMapping(manageClients);
+        Set<String> names = new HashSet<>();
+        client.getScopeMappingsStream().forEach(role -> names.add(role.getName()));
+        if (!names.equals(Set.of(MANAGE_CLIENTS)) || client.getScopeMappingsStream().anyMatch(role -> !role.isClientRole())) {
+            throw new IllegalStateException("Reconciler client scope must include only manage-clients on controlplane");
         }
     }
 

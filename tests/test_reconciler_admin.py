@@ -2,8 +2,6 @@ import json
 import runpy
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[1] / "keycloak"
 R = runpy.run_path(str(ROOT / "reconciler_admin.py"))
 S = runpy.run_path(str(ROOT / "service_client_jwt.py"))
@@ -21,6 +19,8 @@ class FakeMasterAdmin:
         self.roles = {"realm-client": {"manage-clients": {"id": "role-manage", "name": "manage-clients"}}}
         self.users: dict[str, dict] = {}
         self.mappings: dict[str, list] = {}
+        self.realm_mappings: dict[str, list] = {}
+        self.scope_mappings: dict[str, list] = {}
 
     def get(self, path: str):
         if path.startswith("/clients?clientId="):
@@ -36,11 +36,17 @@ class FakeMasterAdmin:
             user_id = "svc-" + client["clientId"]
             self.users.setdefault(user_id, {"id": user_id})
             return self.users[user_id]
+        if path.endswith("/scope-mappings/clients/realm-client"):
+            client_id = path.split("/")[2]
+            return self.scope_mappings.setdefault(client_id, [])
         if "/role-mappings" in path:
+            if path.endswith("/role-mappings/realm"):
+                user = path.split("/")[2]
+                return self.realm_mappings.setdefault(user, [])
             if path.endswith("/role-mappings"):
                 user = path.split("/")[2]
                 return {
-                    "realmMappings": [],
+                    "realmMappings": self.realm_mappings.get(user, []),
                     "clientMappings": {
                         "controlplane-realm": {
                             "id": "realm-client",
@@ -61,6 +67,17 @@ class FakeMasterAdmin:
         if "/role-mappings/clients/" in path:
             user = path.split("/")[2]
             self.mappings[user] = list(payload)
+            return None
+        if path.endswith("/scope-mappings/clients/realm-client"):
+            client_id = path.split("/")[2]
+            self.scope_mappings[client_id] = list(payload)
+            return None
+        raise AssertionError(path)
+
+    def delete(self, path: str, payload=None):
+        if path.endswith("/role-mappings/realm"):
+            user = path.split("/")[2]
+            self.realm_mappings[user] = []
             return None
         raise AssertionError(path)
 
@@ -87,6 +104,16 @@ def test_apply_creates_private_key_jwt_client_with_manage_clients_only():
     assert admin.mappings["svc-spanopticon-reconciler"] == [
         {"id": "role-manage", "name": "manage-clients"},
     ]
+    assert admin.scope_mappings["reconciler-id"] == [
+        {"id": "role-manage", "name": "manage-clients"},
+    ]
+
+
+def test_apply_strips_default_master_realm_role_from_service_account():
+    admin = FakeMasterAdmin()
+    admin.realm_mappings["svc-spanopticon-reconciler"] = [{"id": "default-master", "name": "default-roles-master"}]
+    R["apply"](admin, [_jwk("only")])
+    assert admin.realm_mappings["svc-spanopticon-reconciler"] == []
 
 
 def test_provision_disabled_without_flag():
