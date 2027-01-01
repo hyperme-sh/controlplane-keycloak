@@ -369,15 +369,38 @@ def _preflight_service_account_realm_roles(admin: MasterAdmin, subject: str) -> 
             raise ReconcilerAdminError("Reconciler service account realm roles could not be cleared")
 
 
+def _client_scope_ids(admin: MasterAdmin) -> dict[str, str]:
+    catalog = _rows(admin.get("/client-scopes"))
+    ids: dict[str, str] = {}
+    for name in DEFAULT_SCOPES:
+        matches = [item for item in catalog if item.get("name") == name]
+        if len(matches) != 1 or not matches[0].get("id"):
+            raise ReconcilerAdminError(f"Missing client scope {name}")
+        ids[name] = str(matches[0]["id"])
+    return ids
+
+
+def _ensure_default_client_scopes(admin: MasterAdmin, client_uuid: str) -> None:
+    """Attach default scopes through the linkage API; client PUT ignores scope lists on 26.8."""
+    scope_ids = _client_scope_ids(admin)
+    client_path = "/clients/" + quote(client_uuid, safe="")
+    linked = _rows(admin.get(client_path + "/default-client-scopes"))
+    linked_names = {item.get("name") for item in linked}
+    for name in DEFAULT_SCOPES:
+        if name in linked_names:
+            continue
+        admin.put(client_path + "/default-client-scopes/" + quote(scope_ids[name], safe=""), {})
+
+
 def assert_reconciler_grants_adoptable(
     admin: MasterAdmin, client_uuid: str, realm_client_id: str, *, client: dict[str, Any]
 ) -> None:
     """Refuse credential rotation when an existing reconciler carries excess grants."""
+    _assert_client_mapper_shape(admin, client_uuid)
     subject = _service_account_subject_optional(admin, client_uuid, client=client)
     if subject is None:
         return
     _preflight_service_account_realm_roles(admin, subject)
-    _assert_client_mapper_shape(admin, client_uuid)
     realm_client = _client(admin, realm_client_id)
     assert realm_client and realm_client.get("id")
     role = _manage_clients_role(admin, realm_client_id)
@@ -477,11 +500,9 @@ def apply(admin: MasterAdmin, public_keys: list[dict[str, Any]], *, client_id: s
     attrs = {key: value for key, value in desired_attrs.items() if current_attrs.get(key) != value}
     if attrs:
         patch["attributes"] = {**current_attrs, **attrs}
-    scopes = set(existing.get("defaultClientScopes") or [])
-    if set(DEFAULT_SCOPES) - scopes:
-        patch["defaultClientScopes"] = sorted(set(scopes) | set(DEFAULT_SCOPES))
     if patch:
         admin.put("/clients/" + quote(client_uuid, safe=""), {**existing, **patch})
+    _ensure_default_client_scopes(admin, client_uuid)
     ensure_service_account_roles(admin, client_uuid, realm_client_id)
     return client_uuid
 

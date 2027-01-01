@@ -17,6 +17,12 @@ class FakeMasterAdmin:
             "controlplane-realm": {"id": "realm-client", "clientId": "controlplane-realm"},
         }
         self.roles = {"realm-client": {"manage-clients": {"id": "role-manage", "name": "manage-clients"}}}
+        self.client_scopes = {
+            "basic": {"id": "scope-basic", "name": "basic"},
+            "kc-admin-api": {"id": "scope-admin", "name": "kc-admin-api"},
+        }
+        self.default_scope_links: dict[str, list[dict]] = {}
+        self.scope_puts: list[str] = []
         self.users: dict[str, dict] = {}
         self.mappings: dict[str, list] = {}
         self.realm_mappings: dict[str, list] = {}
@@ -27,6 +33,11 @@ class FakeMasterAdmin:
         self.groups: dict[str, list] = {}
 
     def get(self, path: str):
+        if path == "/client-scopes":
+            return list(self.client_scopes.values())
+        if path.endswith("/default-client-scopes"):
+            client_id = path.split("/")[2]
+            return list(self.default_scope_links.get(client_id, []))
         if path.startswith("/clients/") and path.count("/") == 2:
             cid = path.split("/")[2]
             client = next(c for c in self.clients.values() if c["id"] == cid)
@@ -120,6 +131,18 @@ class FakeMasterAdmin:
         raise AssertionError(path)
 
     def put(self, path: str, payload):
+        if "/default-client-scopes/" in path:
+            parts = path.split("/")
+            client_id = parts[2]
+            scope_id = parts[4]
+            name = next(
+                key for key, item in self.client_scopes.items() if item["id"] == scope_id
+            )
+            self.scope_puts.append(path)
+            linked = self.default_scope_links.setdefault(client_id, [])
+            if not any(item.get("id") == scope_id for item in linked):
+                linked.append(dict(self.client_scopes[name]))
+            return None
         cid = path.split("/")[2]
         for key, client in self.clients.items():
             if client["id"] == cid:
@@ -138,6 +161,10 @@ def test_apply_creates_private_key_jwt_client_with_manage_clients_only():
     R["apply"](admin, [_jwk("rotate")])
     client = admin.clients[R["CLIENT_ID"]]
     assert client["clientAuthenticatorType"] == "client-jwt"
+    assert {item["name"] for item in admin.default_scope_links["reconciler-id"]} == {
+        "basic",
+        "kc-admin-api",
+    }
     assert json.loads(client["attributes"]["jwks.string"])["keys"][0]["kid"] == "rotate"
     assert admin.mappings["svc-spanopticon-reconciler"] == [
         {"id": "role-manage", "name": "manage-clients"},
@@ -172,7 +199,8 @@ def test_apply_preflight_rejects_role_emitting_mappers():
     admin.clients[R["CLIENT_ID"]] = {
         "id": "reconciler-id",
         "clientId": R["CLIENT_ID"],
-        "serviceAccountsEnabled": True,
+        "serviceAccountsEnabled": False,
+        "bearerOnly": True,
         "protocolMappers": [
             {"name": "extra-roles", "protocol": "openid-connect", "protocolMapper": "oidc-hardcoded-role-mapper"},
         ],
@@ -212,7 +240,7 @@ def test_apply_clears_bearer_only_on_existing_client():
     assert admin.clients[R["CLIENT_ID"]]["bearerOnly"] is False
 
 
-def test_apply_skips_preflight_when_service_account_missing():
+def test_apply_skips_grant_preflight_when_service_account_missing():
     admin = FakeMasterAdmin()
     admin.clients[R["CLIENT_ID"]] = {
         "id": "reconciler-id",
@@ -224,6 +252,46 @@ def test_apply_skips_preflight_when_service_account_missing():
     client = admin.clients[R["CLIENT_ID"]]
     assert client["serviceAccountsEnabled"] is True
     assert client["clientAuthenticatorType"] == "client-jwt"
+
+
+def test_apply_rejects_mappers_before_enabling_absent_service_account():
+    admin = FakeMasterAdmin()
+    admin.clients[R["CLIENT_ID"]] = {
+        "id": "reconciler-id",
+        "clientId": R["CLIENT_ID"],
+        "serviceAccountsEnabled": False,
+        "protocolMappers": [
+            {
+                "name": "bad",
+                "protocol": "openid-connect",
+                "protocolMapper": "oidc-usermodel-realm-role-mapper",
+            },
+        ],
+    }
+    try:
+        R["apply"](admin, [_jwk("kid")])
+        raise AssertionError("expected failure")
+    except RuntimeError as err:
+        assert "role-emitting protocol mappers" in str(err)
+    assert admin.clients[R["CLIENT_ID"]].get("serviceAccountsEnabled") is False
+
+
+def test_apply_links_default_scopes_via_scope_endpoint_not_client_put():
+    admin = FakeMasterAdmin()
+    admin.clients[R["CLIENT_ID"]] = {
+        "id": "reconciler-id",
+        "clientId": R["CLIENT_ID"],
+        "serviceAccountsEnabled": False,
+        "defaultClientScopes": [],
+    }
+    R["apply"](admin, [_jwk("kid")])
+    assert admin.scope_puts == [
+        "/clients/reconciler-id/default-client-scopes/scope-basic",
+        "/clients/reconciler-id/default-client-scopes/scope-admin",
+    ]
+    assert "defaultClientScopes" not in admin.clients[R["CLIENT_ID"]] or not admin.clients[R["CLIENT_ID"]][
+        "defaultClientScopes"
+    ]
 
 
 def test_apply_preflights_excess_composite_grants_before_patch():

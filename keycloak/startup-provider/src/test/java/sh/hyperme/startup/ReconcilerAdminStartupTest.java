@@ -1,8 +1,13 @@
 package sh.hyperme.startup;
 
+import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.keycloak.models.ProtocolMapperModel;
+import org.keycloak.models.ClientModel;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ReconcilerAdminStartupTest {
@@ -31,5 +36,21 @@ class ReconcilerAdminStartupTest {
                 "{\"keys\":[" + "{\"kty\":\"EC\",\"crv\":\"P-384\",\"kid\":\"x\",\"alg\":\"ES384\",\"use\":\"sig\",\"x\":\"1\",\"y\":\"2\"},"
                         + "{\"kty\":\"EC\",\"crv\":\"P-384\",\"kid\":\"x\",\"alg\":\"ES384\",\"use\":\"sig\",\"x\":\"3\",\"y\":\"4\"}]}");
         assertThrows(IllegalStateException.class, () -> ReconcilerAdminStartup.loadPublicJwks(env));
+    }
+
+    @Test void assertClientMapperShapeRejectsRoleEmittingMappersWithoutServiceAccount() {
+        var mapper = new ProtocolMapperModel();
+        mapper.setProtocolMapper("oidc-hardcoded-role-mapper");
+        var client = fixture(ClientModel.class, (method, args) -> switch (method) {
+            case "getProtocolMappersStream" -> Stream.of(mapper);
+            case "getClientScopes" -> Boolean.TRUE.equals(args[0]) ? Map.of() : Map.of();
+            default -> throw new AssertionError(method);
+        });
+        assertThrows(IllegalStateException.class, () -> ReconcilerAdminStartup.assertClientMapperShape(client));
+    }
+
+    private static <T> T fixture(Class<T> type, BiFunction<String, Object[], Object> calls) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
+                (instance, method, args) -> calls.apply(method.getName(), args)));
     }
 }

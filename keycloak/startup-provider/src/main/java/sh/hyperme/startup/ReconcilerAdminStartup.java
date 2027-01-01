@@ -76,8 +76,11 @@ final class ReconcilerAdminStartup {
             ClientRepresentation rep = spec(clientId, keys);
             client = RepresentationToModel.createClient(session, master, rep);
         } else {
+            assertClientMapperShape(client);
             UserModel existingServiceAccount = session.users().getServiceAccount(client);
-            if (existingServiceAccount != null) assertAdoptable(client, existingServiceAccount, manageClients);
+            if (existingServiceAccount != null) {
+                assertAdoptable(client, existingServiceAccount, manageClients);
+            }
             updateClient(client, keys);
             enforceDefaultClientScopes(client, master);
         }
@@ -170,7 +173,6 @@ final class ReconcilerAdminStartup {
     }
 
     static void assertAdoptable(ClientModel client, UserModel serviceAccount, RoleModel manageClients) {
-        assertClientMapperShape(client);
         if (serviceAccount.getGroupsStream().findAny().isPresent()) {
             throw new IllegalStateException("Reconciler service account must not belong to groups");
         }
