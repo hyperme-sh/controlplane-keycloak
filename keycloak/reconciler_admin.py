@@ -36,6 +36,10 @@ DEFAULT_SCOPES = ("basic", "kc-admin-api")
 class ReconcilerAdminError(RuntimeError):
     """Provisioning failed; diagnostics never include private key material."""
 
+    def __init__(self, message: str, *, http_status: int | None = None) -> None:
+        super().__init__(message)
+        self.http_status = http_status
+
 
 class MasterAdmin:
     def __init__(self, base: str, token: str) -> None:
@@ -72,7 +76,7 @@ def _json(method: str, url: str, *, token: str, payload: Any = None, form: dict[
             raw = response.read()
             return json.loads(raw) if raw else None
     except urllib.error.HTTPError as err:
-        raise ReconcilerAdminError(f"{method} {url} failed: HTTP {err.code}") from None
+        raise ReconcilerAdminError(f"{method} {url} failed: HTTP {err.code}", http_status=err.code) from None
 
 
 def _admin_token(base: str, username: str, password: str) -> str:
@@ -186,8 +190,10 @@ def _service_account_subject_optional(
         return None
     try:
         service = admin.get("/clients/" + quote(client_uuid, safe="") + "/service-account-user")
-    except ReconcilerAdminError:
-        return None
+    except ReconcilerAdminError as err:
+        if err.http_status in {400, 404}:
+            return None
+        raise
     subject = service.get("id") if isinstance(service, dict) else None
     return subject if subject else None
 
@@ -239,7 +245,9 @@ def _inspect_reconciler_grants(
     if _rows(scope_inventory.get("realmMappings", [])):
         raise ReconcilerAdminError("Reconciler client has unexpected realm role scopes")
     scope_clients = scope_inventory.get("clientMappings")
-    if not isinstance(scope_clients, dict):
+    if scope_clients is None:
+        scope_clients = {}
+    elif not isinstance(scope_clients, dict):
         raise ReconcilerAdminError("Reconciler client scope inventory unavailable")
     if set(scope_clients) - {realm_client_id}:
         raise ReconcilerAdminError("Reconciler client has role scopes outside controlplane-realm")
@@ -250,8 +258,12 @@ def _inspect_reconciler_grants(
     if scoped_effective and scoped_effective != wanted:
         raise ReconcilerAdminError("Reconciler client role scopes differ from manage-clients only")
     inventory = admin.get("/users/" + quote(subject, safe="") + "/role-mappings")
-    client_maps = inventory.get("clientMappings") if isinstance(inventory, dict) else {}
-    if not isinstance(client_maps, dict):
+    if not isinstance(inventory, dict):
+        raise ReconcilerAdminError("Reconciler role inventory unavailable")
+    client_maps = inventory.get("clientMappings")
+    if client_maps is None:
+        client_maps = {}
+    elif not isinstance(client_maps, dict):
         raise ReconcilerAdminError("Reconciler role inventory unavailable")
     if set(client_maps) - {realm_client_id}:
         raise ReconcilerAdminError("Reconciler client has admin roles outside controlplane-realm")

@@ -37,25 +37,24 @@ class FakeMasterAdmin:
             cid = path.split("/")[2]
             client = next(c for c in self.clients.values() if c["id"] == cid)
             if not client.get("serviceAccountsEnabled"):
-                raise R["ReconcilerAdminError"]("service account unavailable")
+                raise R["ReconcilerAdminError"]("service account unavailable", http_status=400)
             user_id = "svc-" + client["clientId"]
             self.users.setdefault(user_id, {"id": user_id})
             return self.users[user_id]
         if path.endswith("/scope-mappings") and "/scope-mappings/clients/" not in path:
             client_id = path.split("/")[2]
-            return self.scope_inventory.setdefault(
-                client_id,
-                {
-                    "realmMappings": [],
-                    "clientMappings": {
-                        "controlplane-realm": {
-                            "id": "realm-client",
-                            "client": "controlplane-realm",
-                            "mappings": self.scope_mappings.get(client_id, []),
-                        }
-                    },
-                },
-            )
+            if client_id in self.scope_inventory:
+                return self.scope_inventory[client_id]
+            inventory = {"realmMappings": []}
+            if self.scope_mappings.get(client_id):
+                inventory["clientMappings"] = {
+                    "controlplane-realm": {
+                        "id": "realm-client",
+                        "client": "controlplane-realm",
+                        "mappings": self.scope_mappings[client_id],
+                    }
+                }
+            return inventory
         if path.endswith("/groups"):
             user = path.split("/")[2]
             return self.groups.setdefault(user, [])
@@ -71,16 +70,16 @@ class FakeMasterAdmin:
                 return self.realm_mappings.setdefault(user, [])
             if path.endswith("/role-mappings"):
                 user = path.split("/")[2]
-                return {
-                    "realmMappings": self.realm_mappings.get(user, []),
-                    "clientMappings": {
+                body: dict = {"realmMappings": self.realm_mappings.get(user, [])}
+                if user in self.mappings:
+                    body["clientMappings"] = {
                         "controlplane-realm": {
                             "id": "realm-client",
                             "client": "controlplane-realm",
-                            "mappings": self.mappings.get(user, []),
+                            "mappings": self.mappings[user],
                         }
-                    },
-                }
+                    }
+                return body
             user = path.split("/")[2]
             return self.mappings.setdefault(user, [])
         raise AssertionError(path)
@@ -133,6 +132,26 @@ def test_apply_creates_private_key_jwt_client_with_manage_clients_only():
     assert admin.scope_mappings["reconciler-id"] == [
         {"id": "role-manage", "name": "manage-clients"},
     ]
+
+
+def test_apply_propagates_service_account_lookup_failures():
+    class Admin(FakeMasterAdmin):
+        def get(self, path: str):
+            if "/service-account-user" in path:
+                raise R["ReconcilerAdminError"]("temporary failure", http_status=503)
+            return super().get(path)
+
+    admin = Admin()
+    admin.clients[R["CLIENT_ID"]] = {
+        "id": "reconciler-id",
+        "clientId": R["CLIENT_ID"],
+        "serviceAccountsEnabled": True,
+    }
+    try:
+        R["apply"](admin, [_jwk("kid")])
+        raise AssertionError("expected failure")
+    except R["ReconcilerAdminError"] as err:
+        assert err.http_status == 503
 
 
 def test_apply_skips_preflight_when_service_account_missing():
