@@ -22,7 +22,8 @@ class FakeMasterAdmin:
         self.realm_mappings: dict[str, list] = {}
         self.scope_mappings: dict[str, list] = {}
         self.scope_inventory: dict[str, dict] = {}
-        self.composite: dict[str, list] = {}
+        self.composite: dict[tuple[str, str], list] = {}
+        self.realm_composite: dict[str, list] = {}
         self.groups: dict[str, list] = {}
 
     def get(self, path: str):
@@ -58,9 +59,14 @@ class FakeMasterAdmin:
         if path.endswith("/groups"):
             user = path.split("/")[2]
             return self.groups.setdefault(user, [])
-        if path.endswith("/composite"):
+        if path.endswith("/role-mappings/realm/composite"):
             user = path.split("/")[2]
-            return self.composite.setdefault(user, [])
+            return self.realm_composite.setdefault(user, [])
+        if path.endswith("/composite"):
+            parts = path.split("/")
+            user = parts[2]
+            client_uuid = parts[5]
+            return self.composite.setdefault((user, client_uuid), [])
         if path.endswith("/scope-mappings/clients/realm-client"):
             client_id = path.split("/")[2]
             return self.scope_mappings.setdefault(client_id, [])
@@ -205,12 +211,14 @@ def test_apply_preflights_excess_composite_grants_before_patch():
         "clientAuthenticatorType": "client-secret",
     }
     admin.mappings["svc-spanopticon-reconciler"] = [{"id": "role-manage", "name": "manage-clients"}]
-    admin.composite["svc-spanopticon-reconciler"] = [{"name": "manage-realm"}]
+    admin.composite[("svc-spanopticon-reconciler", "realm-client")] = [
+        {"name": "manage-realm", "containerId": "other-client", "clientRole": True},
+    ]
     try:
         R["apply"](admin, [_jwk("kid")])
         raise AssertionError("expected failure")
     except RuntimeError as err:
-        assert "effective grants" in str(err)
+        assert "unexpected client containers" in str(err)
 
 
 def test_apply_preflights_excess_grants_before_patch():

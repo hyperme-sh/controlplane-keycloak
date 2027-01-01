@@ -224,10 +224,6 @@ def _inspect_reconciler_grants(
     assigned = {item.get("id") for item in _rows(admin.get(role_path))}
     if assigned - wanted:
         raise ReconcilerAdminError("Reconciler client has unexpected master-realm admin roles")
-    composite = _rows(admin.get(role_path + "/composite"))
-    composite_names = {item.get("name") for item in composite if item.get("name")}
-    if composite_names and composite_names != {MANAGE_CLIENTS}:
-        raise ReconcilerAdminError("Reconciler service account effective grants differ from manage-clients only")
     if _rows(admin.get("/users/" + quote(subject, safe="") + "/groups")):
         raise ReconcilerAdminError("Reconciler service account must not belong to groups")
     scope_path = (
@@ -271,6 +267,42 @@ def _inspect_reconciler_grants(
     effective = {item.get("name") for item in _rows(mapping.get("mappings", []))}
     if effective and effective != {MANAGE_CLIENTS}:
         raise ReconcilerAdminError("Reconciler client effective grants differ from manage-clients only")
+    _audit_effective_role_expansion(admin, subject, realm_client_id, realm_client, client_maps)
+
+
+def _audit_effective_role_expansion(
+    admin: MasterAdmin,
+    subject: str,
+    realm_client_id: str,
+    realm_client: dict[str, Any],
+    client_maps: dict[str, Any],
+) -> None:
+    realm_composite = _rows(
+        admin.get("/users/" + quote(subject, safe="") + "/role-mappings/realm/composite")
+    )
+    if realm_composite:
+        raise ReconcilerAdminError("Reconciler service account has unexpected effective realm roles")
+    realm_uuid = realm_client["id"]
+    for client_name, mapping in client_maps.items():
+        if not isinstance(mapping, dict) or not mapping.get("id"):
+            continue
+        client_uuid = mapping["id"]
+        composite_path = (
+            "/users/"
+            + quote(subject, safe="")
+            + "/role-mappings/clients/"
+            + quote(client_uuid, safe="")
+            + "/composite"
+        )
+        composite = _rows(admin.get(composite_path))
+        if client_name != realm_client_id:
+            if composite:
+                raise ReconcilerAdminError("Reconciler client has admin roles outside controlplane-realm")
+            continue
+        for item in composite:
+            container = item.get("containerId")
+            if container not in {realm_uuid, None}:
+                raise ReconcilerAdminError("Reconciler effective grants span unexpected client containers")
 
 
 def _preflight_service_account_realm_roles(admin: MasterAdmin, subject: str) -> None:
