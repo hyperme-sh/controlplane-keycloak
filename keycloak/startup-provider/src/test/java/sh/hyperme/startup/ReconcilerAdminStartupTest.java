@@ -3,6 +3,7 @@ package sh.hyperme.startup;
 import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Map;
+import java.util.HashMap;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -49,6 +50,23 @@ class ReconcilerAdminStartupTest {
             default -> throw new AssertionError(method);
         });
         assertThrows(IllegalStateException.class, () -> ReconcilerAdminStartup.assertClientScopeSafe(scope));
+    }
+
+    @Test void auditLinkedDefaultScopesAcceptsServiceAccountScope() {
+        var scope = fixture(ClientScopeModel.class, (method, args) -> switch (method) {
+            case "getScopeMappingsStream" -> Stream.<RoleModel>empty();
+            case "getProtocolMappersStream" -> Stream.<ProtocolMapperModel>empty();
+            default -> throw new AssertionError(method);
+        });
+        var defaults = new HashMap<String, ClientScopeModel>();
+        defaults.put("basic", scope);
+        defaults.put("kc-admin-api", scope);
+        defaults.put("service_account", scope);
+        var client = fixture(ClientModel.class, (method, args) -> switch (method) {
+            case "getClientScopes" -> Boolean.TRUE.equals(args[0]) ? defaults : Map.of();
+            default -> throw new AssertionError(method);
+        });
+        ReconcilerAdminStartup.auditLinkedDefaultScopes(client);
     }
 
     @Test void assertClientMapperShapeRejectsRoleEmittingMappersWithoutServiceAccount() {

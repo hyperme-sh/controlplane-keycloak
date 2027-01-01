@@ -40,7 +40,8 @@ final class ReconcilerAdminStartup {
             "oidc-hardcoded-role-mapper",
             "oidc-usermodel-realm-role-mapper",
             "oidc-usermodel-client-role-mapper");
-    static final Set<String> DEFAULT_SCOPE_NAMES = Set.of("basic", "kc-admin-api");
+    static final Set<String> REQUIRED_DEFAULT_SCOPE_NAMES = Set.of("basic", "kc-admin-api");
+    static final Set<String> ALLOWED_DEFAULT_SCOPE_NAMES = Set.of("basic", "kc-admin-api", "service_account");
 
     static void register(KeycloakSessionFactory factory) {
         if (!"true".equalsIgnoreCase(System.getenv("SPANOPTICON_RECONCILER_ADMIN_PROVISION"))) return;
@@ -82,15 +83,16 @@ final class ReconcilerAdminStartup {
                 assertAdoptable(client, existingServiceAccount, manageClients);
             }
             updateClient(client, keys);
-            enforceDefaultClientScopes(client, master);
         }
         var clientManager = new ClientManager(new RealmManager(session));
         if (session.users().getServiceAccount(client) == null) clientManager.enableServiceAccount(client);
+        enforceDefaultClientScopes(client, master);
         enforceClientScope(client, manageClients);
         UserModel serviceAccount = session.users().getServiceAccount(client);
         if (serviceAccount == null) throw new IllegalStateException("Reconciler service account unavailable");
         enforceRoles(serviceAccount, manageClients);
         assertEffectiveServiceAccountGrants(serviceAccount, manageClients);
+        auditLinkedDefaultScopes(client);
     }
 
     static void assertManageClientsRoleShape(RoleModel manageClients) {
@@ -159,7 +161,7 @@ final class ReconcilerAdminStartup {
     }
 
     static void enforceDefaultClientScopes(ClientModel client, RealmModel realm) {
-        for (String name : List.of("basic", "kc-admin-api")) {
+        for (String name : REQUIRED_DEFAULT_SCOPE_NAMES) {
             if (client.getClientScopes(true).containsKey(name)) continue;
             ClientScopeModel scope = realm.getClientScopesStream()
                     .filter(item -> name.equals(item.getName())).findFirst()
@@ -169,19 +171,25 @@ final class ReconcilerAdminStartup {
         }
     }
 
+    static void auditLinkedDefaultScopes(ClientModel client) {
+        for (var entry : client.getClientScopes(true).entrySet()) {
+            if (!ALLOWED_DEFAULT_SCOPE_NAMES.contains(entry.getKey())) {
+                throw new IllegalStateException("Reconciler client has unexpected default client scopes");
+            }
+            assertClientScopeSafe(entry.getValue());
+        }
+        if (!client.getClientScopes(false).isEmpty()) {
+            throw new IllegalStateException("Reconciler client has unexpected optional client scopes");
+        }
+    }
+
     static void assertClientMapperShape(ClientModel client) {
         for (ProtocolMapperModel mapper : client.getProtocolMappersStream().toList()) {
             if (ROLE_MAPPER_PROVIDERS.contains(mapper.getProtocolMapper())) {
                 throw new IllegalStateException("Reconciler client has role-emitting protocol mappers");
             }
         }
-        Set<String> defaults = client.getClientScopes(true).keySet();
-        if (!defaults.isEmpty() && !DEFAULT_SCOPE_NAMES.containsAll(defaults)) {
-            throw new IllegalStateException("Reconciler client has unexpected default client scopes");
-        }
-        if (!client.getClientScopes(false).isEmpty()) {
-            throw new IllegalStateException("Reconciler client has unexpected optional client scopes");
-        }
+        auditLinkedDefaultScopes(client);
     }
 
     static void assertAdoptable(ClientModel client, UserModel serviceAccount, RoleModel manageClients) {

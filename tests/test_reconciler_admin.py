@@ -20,12 +20,18 @@ class FakeMasterAdmin:
         self.client_scopes = {
             "basic": {"id": "scope-basic", "name": "basic"},
             "kc-admin-api": {"id": "scope-admin", "name": "kc-admin-api"},
+            "service_account": {"id": "scope-sa", "name": "service_account"},
         }
         self.scope_grants: dict[str, dict] = {
             "scope-basic": {"realmMappings": [], "clientMappings": {}},
             "scope-admin": {"realmMappings": [], "clientMappings": {}},
+            "scope-sa": {"realmMappings": [], "clientMappings": {}},
         }
-        self.scope_mappers: dict[str, list] = {"scope-basic": [], "scope-admin": []}
+        self.scope_mappers: dict[str, list] = {
+            "scope-basic": [],
+            "scope-admin": [],
+            "scope-sa": [],
+        }
         self.default_scope_links: dict[str, list[dict]] = {}
         self.scope_puts: list[str] = []
         self.users: dict[str, dict] = {}
@@ -119,10 +125,21 @@ class FakeMasterAdmin:
             return self.mappings.setdefault(user, [])
         raise AssertionError(path)
 
+    def _attach_keycloak_default_scopes(self, client_id: str, payload: dict) -> None:
+        linked = self.default_scope_links.setdefault(client_id, [])
+        names = {item.get("name") for item in linked}
+        for scope_name in payload.get("defaultClientScopes") or []:
+            if scope_name not in names and scope_name in self.client_scopes:
+                linked.append(dict(self.client_scopes[scope_name]))
+                names.add(scope_name)
+        if payload.get("serviceAccountsEnabled") and "service_account" not in names:
+            linked.append(dict(self.client_scopes["service_account"]))
+
     def post(self, path: str, payload):
         if path == "/clients":
             created = dict(payload, id="reconciler-id")
             self.clients[created["clientId"]] = created
+            self._attach_keycloak_default_scopes("reconciler-id", created)
             return None
         if "/role-mappings/clients/" in path:
             user = path.split("/")[2]
@@ -159,6 +176,8 @@ class FakeMasterAdmin:
             if client["id"] == cid:
                 client.update(payload)
                 self.clients[key] = client
+                if payload.get("serviceAccountsEnabled"):
+                    self._attach_keycloak_default_scopes(cid, client)
         return None
 
 
@@ -175,6 +194,7 @@ def test_apply_creates_private_key_jwt_client_with_manage_clients_only():
     assert {item["name"] for item in admin.default_scope_links["reconciler-id"]} == {
         "basic",
         "kc-admin-api",
+        "service_account",
     }
     assert json.loads(client["attributes"]["jwks.string"])["keys"][0]["kid"] == "rotate"
     assert admin.mappings["svc-spanopticon-reconciler"] == [
@@ -301,6 +321,36 @@ def test_apply_rejects_unsafe_shared_scope_before_linking():
         raise AssertionError("expected failure")
     except RuntimeError as err:
         assert "role-emitting protocol mappers" in str(err)
+
+
+def test_apply_rerun_accepts_keycloak_service_account_scope():
+    admin = FakeMasterAdmin()
+    R["apply"](admin, [_jwk("one")])
+    R["apply"](admin, [_jwk("two")])
+    assert {item["name"] for item in admin.default_scope_links["reconciler-id"]} == {
+        "basic",
+        "kc-admin-api",
+        "service_account",
+    }
+    assert json.loads(admin.clients[R["CLIENT_ID"]]["attributes"]["jwks.string"])["keys"][0]["kid"] == "two"
+
+
+def test_apply_adopts_existing_client_with_service_account_scope_attached():
+    admin = FakeMasterAdmin()
+    admin.clients[R["CLIENT_ID"]] = {
+        "id": "reconciler-id",
+        "clientId": R["CLIENT_ID"],
+        "serviceAccountsEnabled": True,
+        "clientAuthenticatorType": "client-jwt",
+        "attributes": {"jwks.string": json.dumps({"keys": [_jwk("old")]})},
+    }
+    admin.default_scope_links["reconciler-id"] = [
+        dict(admin.client_scopes["basic"]),
+        dict(admin.client_scopes["kc-admin-api"]),
+        dict(admin.client_scopes["service_account"]),
+    ]
+    R["apply"](admin, [_jwk("new")])
+    assert json.loads(admin.clients[R["CLIENT_ID"]]["attributes"]["jwks.string"])["keys"][0]["kid"] == "new"
 
 
 def test_apply_links_default_scopes_via_scope_endpoint_not_client_put():

@@ -31,6 +31,7 @@ MASTER_REALM = "master"
 REALM_CLIENT_SUFFIX = "-realm"
 MANAGE_CLIENTS = "manage-clients"
 DEFAULT_SCOPES = ("basic", "kc-admin-api")
+ALLOWED_DEFAULT_SCOPES = frozenset({*DEFAULT_SCOPES, "service_account"})
 ROLE_MAPPER_PROVIDERS = frozenset(
     {
         "oidc-hardcoded-role-mapper",
@@ -349,16 +350,24 @@ def _assert_client_mapper_shape(admin: MasterAdmin, client_uuid: str) -> None:
         if mapper.get("protocolMapper") in ROLE_MAPPER_PROVIDERS:
             raise ReconcilerAdminError("Reconciler client has role-emitting protocol mappers")
     defaults = set(client.get("defaultClientScopes") or [])
-    allowed = set(DEFAULT_SCOPES)
-    if defaults and not defaults.issubset(allowed):
+    if defaults and not defaults.issubset(ALLOWED_DEFAULT_SCOPES):
         raise ReconcilerAdminError("Reconciler client has unexpected default client scopes")
     optional = set(client.get("optionalClientScopes") or [])
     if optional:
         raise ReconcilerAdminError("Reconciler client has unexpected optional client scopes")
+    _audit_linked_default_scopes(admin, client_uuid)
+
+
+def _audit_linked_default_scopes(admin: MasterAdmin, client_uuid: str) -> None:
     client_path = "/clients/" + quote(client_uuid, safe="")
     for item in _rows(admin.get(client_path + "/default-client-scopes")):
-        if item.get("name") in DEFAULT_SCOPES and item.get("id"):
-            _assert_client_scope_safe(admin, str(item["id"]))
+        name = item.get("name")
+        scope_id = item.get("id")
+        if not name or not scope_id:
+            raise ReconcilerAdminError("Reconciler client scope linkage unavailable")
+        if name not in ALLOWED_DEFAULT_SCOPES:
+            raise ReconcilerAdminError("Reconciler client has unexpected default client scopes")
+        _assert_client_scope_safe(admin, str(scope_id))
 
 
 def _preflight_service_account_realm_roles(admin: MasterAdmin, subject: str) -> None:
@@ -532,6 +541,7 @@ def apply(admin: MasterAdmin, public_keys: list[dict[str, Any]], *, client_id: s
         admin.put("/clients/" + quote(client_uuid, safe=""), {**existing, **patch})
     _ensure_default_client_scopes(admin, client_uuid)
     ensure_service_account_roles(admin, client_uuid, realm_client_id)
+    _audit_linked_default_scopes(admin, client_uuid)
     return client_uuid
 
 
