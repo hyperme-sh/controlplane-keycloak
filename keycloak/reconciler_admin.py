@@ -563,14 +563,17 @@ def apply(admin: MasterAdmin, public_keys: list[dict[str, Any]], *, client_id: s
         ensure_service_account_roles(admin, client_uuid, realm_client_id)
         _audit_linked_default_scopes(admin, client_uuid)
         return client_uuid
-    except ReconcilerAdminError:
+    except Exception as err:
         if created_fresh:
             discard_uuid = client_uuid
             if discard_uuid is None:
                 leftover = _client(admin, client_id)
                 discard_uuid = str(leftover["id"]) if leftover and leftover.get("id") else None
             if discard_uuid:
-                _discard_provisioned_client(admin, discard_uuid)
+                try:
+                    _discard_provisioned_client(admin, discard_uuid)
+                except Exception as discard_err:
+                    raise err from discard_err
         raise
 
 
