@@ -607,7 +607,7 @@ def test_portal_terms_are_session_scoped(provider, monkeypatch):
 
 def test_automatic_portal_setup_survives_restart(tmp_path_factory):
     settings = {"HYPERMESH_PORTAL_RECONCILE": "true", "PORTAL_MICROSOFT_TENANT": "common",
-                "PORTAL_MICROSOFT_WORK_DIRECTORIES": str(uuid.uuid4()), "KC_DB_POOL_MAX_SIZE": "2"}
+                "PORTAL_MICROSOFT_WORK_DIRECTORIES": str(uuid.uuid4())}
     for key in ("MICROSOFT_HYPERME", "GOOGLE", "GITHUB"):
         for suffix in ("CLIENT_ID", "CLIENT_SECRET"):
             settings[f"KC_IDP_{key}_{suffix}"] = uuid.uuid4().hex
