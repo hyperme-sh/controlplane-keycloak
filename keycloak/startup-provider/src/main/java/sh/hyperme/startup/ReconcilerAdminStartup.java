@@ -65,6 +65,7 @@ final class ReconcilerAdminStartup {
         ClientModel client = master.getClientByClientId(clientId);
         RoleModel manageClients = realmClient.getRole(MANAGE_CLIENTS);
         if (manageClients == null) throw new IllegalStateException("manage-clients unavailable on " + realmClientId);
+        assertManageClientsRoleShape(manageClients);
         if (client == null) {
             ClientRepresentation rep = spec(clientId, keys);
             client = RepresentationToModel.createClient(session, master, rep);
@@ -80,6 +81,21 @@ final class ReconcilerAdminStartup {
         UserModel serviceAccount = session.users().getServiceAccount(client);
         if (serviceAccount == null) throw new IllegalStateException("Reconciler service account unavailable");
         enforceRoles(serviceAccount, manageClients);
+        assertEffectiveServiceAccountGrants(serviceAccount, manageClients);
+    }
+
+    static void assertManageClientsRoleShape(RoleModel manageClients) {
+        if (manageClients.isComposite() && manageClients.getCompositesStream().findAny().isPresent()) {
+            throw new IllegalStateException("manage-clients must not composite additional roles for reconciler provisioning");
+        }
+    }
+
+    static void assertEffectiveServiceAccountGrants(UserModel serviceAccount, RoleModel manageClients) {
+        for (RoleModel role : RoleUtils.getDeepUserRoleMappings(serviceAccount)) {
+            if (!manageClients.equals(role)) {
+                throw new IllegalStateException("Reconciler service account effective grants exceed manage-clients only");
+            }
+        }
     }
 
     static ClientRepresentation spec(String clientId, List<Map<String, String>> keys) {

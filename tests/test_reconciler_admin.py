@@ -31,9 +31,12 @@ class FakeMasterAdmin:
             name = path.split("=", 1)[1]
             matches = [c for c in self.clients.values() if c["clientId"] == name]
             return matches
+        if path.startswith("/clients/") and path.endswith("/roles/manage-clients/composites"):
+            return []
         if path.startswith("/clients/") and path.endswith("/roles/manage-clients"):
             cid = path.split("/")[2]
-            return self.roles[cid]["manage-clients"]
+            role = dict(self.roles[cid]["manage-clients"])
+            return role
         if "/service-account-user" in path:
             cid = path.split("/")[2]
             client = next(c for c in self.clients.values() if c["id"] == cid)

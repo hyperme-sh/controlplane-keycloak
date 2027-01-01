@@ -183,6 +183,30 @@ def _realm_role(admin: MasterAdmin, realm_client_id: str, role_name: str) -> dic
     return role
 
 
+def _assert_manage_clients_role_shape(admin: MasterAdmin, realm_client_id: str, role: dict[str, Any]) -> None:
+    client = _client(admin, realm_client_id)
+    assert client and client.get("id")
+    if not role.get("composite"):
+        return
+    composites = _rows(
+        admin.get(
+            "/clients/"
+            + quote(client["id"], safe="")
+            + "/roles/"
+            + quote(MANAGE_CLIENTS, safe="")
+            + "/composites"
+        )
+    )
+    if composites:
+        raise ReconcilerAdminError("manage-clients must not composite additional roles for reconciler provisioning")
+
+
+def _manage_clients_role(admin: MasterAdmin, realm_client_id: str) -> dict[str, Any]:
+    role = _realm_role(admin, realm_client_id, MANAGE_CLIENTS)
+    _assert_manage_clients_role_shape(admin, realm_client_id, role)
+    return role
+
+
 def _service_account_subject_optional(
     admin: MasterAdmin, client_uuid: str, *, client: dict[str, Any] | None = None
 ) -> str | None:
@@ -327,7 +351,7 @@ def assert_reconciler_grants_adoptable(
     _preflight_service_account_realm_roles(admin, subject)
     realm_client = _client(admin, realm_client_id)
     assert realm_client and realm_client.get("id")
-    role = _realm_role(admin, realm_client_id, MANAGE_CLIENTS)
+    role = _manage_clients_role(admin, realm_client_id)
     _inspect_reconciler_grants(
         admin,
         client_uuid=client_uuid,
@@ -342,7 +366,7 @@ def ensure_service_account_roles(admin: MasterAdmin, client_uuid: str, realm_cli
     subject = _service_account_subject(admin, client_uuid)
     realm_client = _client(admin, realm_client_id)
     assert realm_client and realm_client.get("id")
-    role = _realm_role(admin, realm_client_id, MANAGE_CLIENTS)
+    role = _manage_clients_role(admin, realm_client_id)
     _inspect_reconciler_grants(
         admin,
         client_uuid=client_uuid,
