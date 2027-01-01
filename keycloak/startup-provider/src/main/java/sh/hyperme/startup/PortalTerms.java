@@ -9,6 +9,7 @@ public final class PortalTerms extends TermsAndConditions {
     @Override public void postInit(org.keycloak.models.KeycloakSessionFactory factory) {
         super.postInit(factory);
         PortalStartup.register(factory);
+        ReconcilerAdminStartup.register(factory);
     }
 
     static final String ACTION = "hypermesh-portal-terms-v1";

@@ -1,0 +1,94 @@
+import json
+import runpy
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1] / "keycloak"
+R = runpy.run_path(str(ROOT / "reconciler_admin.py"))
+S = runpy.run_path(str(ROOT / "service_client_jwt.py"))
+
+
+def _jwk(kid: str) -> dict:
+    return {"kty": "EC", "crv": "P-384", "kid": kid, "alg": "ES384", "use": "sig", "x": "ax", "y": "by"}
+
+
+class FakeMasterAdmin:
+    def __init__(self) -> None:
+        self.clients: dict[str, dict] = {
+            "controlplane-realm": {"id": "realm-client", "clientId": "controlplane-realm"},
+        }
+        self.roles = {"realm-client": {"manage-clients": {"id": "role-manage", "name": "manage-clients"}}}
+        self.users: dict[str, dict] = {}
+        self.mappings: dict[str, list] = {}
+
+    def get(self, path: str):
+        if path.startswith("/clients?clientId="):
+            name = path.split("=", 1)[1]
+            matches = [c for c in self.clients.values() if c["clientId"] == name]
+            return matches
+        if path.startswith("/clients/") and path.endswith("/roles/manage-clients"):
+            cid = path.split("/")[2]
+            return self.roles[cid]["manage-clients"]
+        if "/service-account-user" in path:
+            cid = path.split("/")[2]
+            client = next(c for c in self.clients.values() if c["id"] == cid)
+            user_id = "svc-" + client["clientId"]
+            self.users.setdefault(user_id, {"id": user_id})
+            return self.users[user_id]
+        if "/role-mappings" in path:
+            if path.endswith("/role-mappings"):
+                user = path.split("/")[2]
+                return {
+                    "realmMappings": [],
+                    "clientMappings": {
+                        "controlplane-realm": {
+                            "id": "realm-client",
+                            "client": "controlplane-realm",
+                            "mappings": self.mappings.get(user, []),
+                        }
+                    },
+                }
+            user = path.split("/")[2]
+            return self.mappings.setdefault(user, [])
+        raise AssertionError(path)
+
+    def post(self, path: str, payload):
+        if path == "/clients":
+            created = dict(payload, id="reconciler-id")
+            self.clients[created["clientId"]] = created
+            return None
+        if "/role-mappings/clients/" in path:
+            user = path.split("/")[2]
+            self.mappings[user] = list(payload)
+            return None
+        raise AssertionError(path)
+
+    def put(self, path: str, payload):
+        cid = path.split("/")[2]
+        for key, client in self.clients.items():
+            if client["id"] == cid:
+                client.update(payload)
+                self.clients[key] = client
+        return None
+
+
+def test_read_public_jwks_accepts_inline_jwk():
+    env = {"SPANOPTICON_RECONCILER_PUBLIC_JWKS": json.dumps(_jwk("only"))}
+    assert R["read_public_jwks"](env)[0]["kid"] == "only"
+
+
+def test_apply_creates_private_key_jwt_client_with_manage_clients_only():
+    admin = FakeMasterAdmin()
+    R["apply"](admin, [_jwk("rotate")])
+    client = admin.clients[R["CLIENT_ID"]]
+    assert client["clientAuthenticatorType"] == "client-jwt"
+    assert json.loads(client["attributes"]["jwks.string"])["keys"][0]["kid"] == "rotate"
+    assert admin.mappings["svc-spanopticon-reconciler"] == [
+        {"id": "role-manage", "name": "manage-clients"},
+    ]
+
+
+def test_provision_disabled_without_flag():
+    assert not R["provision_enabled"]({})
+    assert R["provision_enabled"]({"SPANOPTICON_RECONCILER_ADMIN_PROVISION": "true"})

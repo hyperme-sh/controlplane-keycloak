@@ -1,0 +1,286 @@
+"""Master-realm reconciler admin credential for private-network Keycloak client management.
+
+Creates or updates the bootstrap client with private_key_jwt authentication and a
+single manage-clients grant on controlplane through the master controlplane-realm
+client. Intended for TEST keycloak-start.sh and parity checks with PortalStartup.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+_KEYCLOAK_DIR = str(Path(__file__).resolve().parent)
+if _KEYCLOAK_DIR not in sys.path:
+    sys.path.insert(0, _KEYCLOAK_DIR)
+
+from admin_endpoint import admin_endpoint
+from service_client_jwt import ServiceClientJwtError, auth_attributes, jwks_string, normalize_public_jwk
+
+CLIENT_ID = "spanopticon-reconciler"
+TARGET_REALM = "controlplane"
+MASTER_REALM = "master"
+REALM_CLIENT_SUFFIX = "-realm"
+MANAGE_CLIENTS = "manage-clients"
+DEFAULT_SCOPES = ("basic", "kc-admin-api")
+
+
+class ReconcilerAdminError(RuntimeError):
+    """Provisioning failed; diagnostics never include private key material."""
+
+
+class MasterAdmin:
+    def __init__(self, base: str, token: str) -> None:
+        self.token = token
+        self.root = base.rstrip("/") + "/admin/realms/" + MASTER_REALM
+
+    def get(self, path: str) -> Any:
+        return _json("GET", self.root + path, token=self.token)
+
+    def post(self, path: str, payload: Any) -> Any:
+        return _json("POST", self.root + path, token=self.token, payload=payload)
+
+    def put(self, path: str, payload: Any) -> Any:
+        return _json("PUT", self.root + path, token=self.token, payload=payload)
+
+
+def _json(method: str, url: str, *, token: str, payload: Any = None, form: dict[str, str] | None = None) -> Any:
+    headers: dict[str, str] = {}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    data: bytes | None = None
+    if form is not None:
+        data = urllib.parse.urlencode(form).encode()
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    elif payload is not None:
+        data = json.dumps(payload).encode()
+        headers["Content-Type"] = "application/json"
+    request = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            raw = response.read()
+            return json.loads(raw) if raw else None
+    except urllib.error.HTTPError as err:
+        raise ReconcilerAdminError(f"{method} {url} failed: HTTP {err.code}") from None
+
+
+def _admin_token(base: str, username: str, password: str) -> str:
+    body = _json(
+        "POST",
+        base.rstrip("/") + "/realms/master/protocol/openid-connect/token",
+        token="",
+        form={
+            "grant_type": "password",
+            "client_id": "admin-cli",
+            "username": username,
+            "password": password,
+        },
+    )
+    token = body.get("access_token") if isinstance(body, dict) else None
+    if not isinstance(token, str) or not token:
+        raise ReconcilerAdminError("Bootstrap admin token unavailable")
+    return token
+
+
+def read_public_jwks(env: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    env = os.environ if env is None else env
+    raw = env.get("SPANOPTICON_RECONCILER_PUBLIC_JWKS", "").strip()
+    if not raw:
+        path = env.get("SPANOPTICON_RECONCILER_PUBLIC_JWKS_FILE", "").strip()
+        if not path:
+            raise ReconcilerAdminError("Missing SPANOPTICON_RECONCILER_PUBLIC_JWKS or SPANOPTICON_RECONCILER_PUBLIC_JWKS_FILE")
+        try:
+            raw = Path(path).read_text(encoding="utf-8").strip()
+        except OSError as err:
+            raise ReconcilerAdminError("SPANOPTICON_RECONCILER_PUBLIC_JWKS_FILE is not readable") from err
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as err:
+        raise ReconcilerAdminError("SPANOPTICON_RECONCILER_PUBLIC_JWKS must be JSON") from err
+    if isinstance(parsed, dict) and isinstance(parsed.get("keys"), list):
+        keys = parsed["keys"]
+    elif isinstance(parsed, dict) and parsed.get("kty") == "EC":
+        keys = [parsed]
+    elif isinstance(parsed, list):
+        keys = parsed
+    else:
+        raise ReconcilerAdminError("Reconciler public JWKS must be a JWK, JWKS object, or JWK list")
+    if not keys or len(keys) > 2:
+        raise ReconcilerAdminError("Reconciler admin accepts one or two ES384 public keys")
+    return [normalize_public_jwk(item) for item in keys]
+
+
+def client_spec(public_keys: list[dict[str, Any]], *, client_id: str = CLIENT_ID) -> dict[str, Any]:
+    return {
+        "clientId": client_id,
+        "name": client_id,
+        "protocol": "openid-connect",
+        "enabled": True,
+        "publicClient": False,
+        "clientAuthenticatorType": "client-jwt",
+        "bearerOnly": False,
+        "consentRequired": False,
+        "standardFlowEnabled": False,
+        "implicitFlowEnabled": False,
+        "directAccessGrantsEnabled": False,
+        "serviceAccountsEnabled": True,
+        "fullScopeAllowed": False,
+        "authorizationServicesEnabled": False,
+        "redirectUris": [],
+        "webOrigins": [],
+        "defaultClientScopes": list(DEFAULT_SCOPES),
+        "optionalClientScopes": [],
+        "attributes": {
+            **auth_attributes(),
+            "jwks.string": jwks_string(public_keys),
+            "oauth2.device.authorization.grant.enabled": "false",
+            "oidc.ciba.grant.enabled": "false",
+            "use.refresh.tokens": "false",
+            "client_credentials.use_refresh_token": "false",
+        },
+    }
+
+
+def _rows(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        raise ReconcilerAdminError("Unexpected Keycloak list response")
+    return value
+
+
+def _client(admin: MasterAdmin, client_id: str) -> dict[str, Any] | None:
+    matches = [
+        row
+        for row in _rows(admin.get("/clients?clientId=" + quote(client_id, safe="")))
+        if row.get("clientId") == client_id
+    ]
+    if len(matches) > 1:
+        raise ReconcilerAdminError(f"Ambiguous {client_id} client")
+    return matches[0] if matches else None
+
+
+def _realm_role(admin: MasterAdmin, realm_client_id: str, role_name: str) -> dict[str, Any]:
+    client = _client(admin, realm_client_id)
+    if client is None or not client.get("id"):
+        raise ReconcilerAdminError(f"{realm_client_id} client unavailable in master realm")
+    role = admin.get("/clients/" + quote(client["id"], safe="") + "/roles/" + quote(role_name, safe=""))
+    if not isinstance(role, dict) or role.get("name") != role_name or not role.get("id"):
+        raise ReconcilerAdminError(f"{role_name} role unavailable on {realm_client_id}")
+    return role
+
+
+def ensure_service_account_roles(admin: MasterAdmin, client_uuid: str, realm_client_id: str) -> None:
+    service = admin.get("/clients/" + quote(client_uuid, safe="") + "/service-account-user")
+    subject = service.get("id") if isinstance(service, dict) else None
+    if not subject:
+        raise ReconcilerAdminError("Reconciler service account unavailable")
+    realm_client = _client(admin, realm_client_id)
+    assert realm_client and realm_client.get("id")
+    role = _realm_role(admin, realm_client_id, MANAGE_CLIENTS)
+    role_path = (
+        "/users/"
+        + quote(subject, safe="")
+        + "/role-mappings/clients/"
+        + quote(realm_client["id"], safe="")
+    )
+    assigned = {item.get("id") for item in _rows(admin.get(role_path))}
+    wanted = {role["id"]}
+    if assigned - wanted:
+        raise ReconcilerAdminError("Reconciler client has unexpected master-realm admin roles")
+    if assigned != wanted:
+        admin.post(role_path, [role])
+    inventory = admin.get("/users/" + quote(subject, safe="") + "/role-mappings")
+    realm_maps = _rows(inventory.get("realmMappings", [])) if isinstance(inventory, dict) else []
+    if realm_maps:
+        raise ReconcilerAdminError("Reconciler service account must have no realm roles")
+    client_maps = inventory.get("clientMappings") if isinstance(inventory, dict) else {}
+    if not isinstance(client_maps, dict):
+        raise ReconcilerAdminError("Reconciler role inventory unavailable")
+    if set(client_maps) - {realm_client_id}:
+        raise ReconcilerAdminError("Reconciler client has admin roles outside controlplane-realm")
+    mapping = client_maps.get(realm_client_id, {})
+    effective = {item.get("name") for item in _rows(mapping.get("mappings", []))}
+    if effective and effective != {MANAGE_CLIENTS}:
+        raise ReconcilerAdminError("Reconciler client effective grants differ from manage-clients only")
+
+
+def apply(admin: MasterAdmin, public_keys: list[dict[str, Any]], *, client_id: str = CLIENT_ID) -> str:
+    realm_client_id = TARGET_REALM + REALM_CLIENT_SUFFIX
+    if _client(admin, realm_client_id) is None:
+        raise ReconcilerAdminError(f"{TARGET_REALM} realm is not registered in master yet")
+    spec = client_spec(public_keys, client_id=client_id)
+    existing = _client(admin, client_id)
+    if existing is None:
+        admin.post("/clients", spec)
+        existing = _client(admin, client_id)
+    if existing is None or not existing.get("id"):
+        raise ReconcilerAdminError("Reconciler client creation failed")
+    client_uuid = existing["id"]
+    patch: dict[str, Any] = {}
+    for field in (
+        "enabled",
+        "publicClient",
+        "clientAuthenticatorType",
+        "serviceAccountsEnabled",
+        "standardFlowEnabled",
+        "implicitFlowEnabled",
+        "directAccessGrantsEnabled",
+        "fullScopeAllowed",
+        "authorizationServicesEnabled",
+    ):
+        if existing.get(field) != spec[field]:
+            patch[field] = spec[field]
+    current_attrs = existing.get("attributes") or {}
+    desired_attrs = spec["attributes"]
+    attrs = {key: value for key, value in desired_attrs.items() if current_attrs.get(key) != value}
+    if attrs:
+        patch["attributes"] = {**current_attrs, **attrs}
+    scopes = set(existing.get("defaultClientScopes") or [])
+    if set(DEFAULT_SCOPES) - scopes:
+        patch["defaultClientScopes"] = sorted(set(scopes) | set(DEFAULT_SCOPES))
+    if patch:
+        admin.put("/clients/" + quote(client_uuid, safe=""), {**existing, **patch})
+    ensure_service_account_roles(admin, client_uuid, realm_client_id)
+    return client_uuid
+
+
+def provision_enabled(env: dict[str, str] | None = None) -> bool:
+    env = os.environ if env is None else env
+    return env.get("SPANOPTICON_RECONCILER_ADMIN_PROVISION", "").strip().lower() == "true"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.parse_args()
+    if not provision_enabled():
+        print(
+            "SPANOPTICON_RECONCILER_ADMIN_PROVISION is not true; skipping reconciler admin provisioning",
+            file=sys.stderr,
+        )
+        return 0
+    username = os.environ.get("KC_BOOTSTRAP_ADMIN_USERNAME", "").strip()
+    password = os.environ.get("KC_BOOTSTRAP_ADMIN_PASSWORD", "").strip()
+    if not username or not password:
+        print("Missing KC_BOOTSTRAP_ADMIN_USERNAME or KC_BOOTSTRAP_ADMIN_PASSWORD", file=sys.stderr)
+        return 1
+    try:
+        public_keys = read_public_jwks()
+        base = admin_endpoint()
+        token = _admin_token(base, username, password)
+        admin = MasterAdmin(base, token)
+        apply(admin, public_keys)
+    except (ReconcilerAdminError, ServiceClientJwtError) as err:
+        print(str(err), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
