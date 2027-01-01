@@ -1,5 +1,8 @@
 package sh.hyperme.startup;
 
+import java.lang.reflect.Proxy;
+import org.keycloak.models.ClientModel;
+import org.keycloak.models.ProtocolMapperModel;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -38,6 +41,33 @@ class PortalStartupTest {
         }
         assertEquals(Set.of("s3rch-sea-enrollment", "s3rch-sea-claims"),
                 browser.getProtocolMappers().stream().map(m -> m.getName()).collect(Collectors.toSet()));
+    }
+
+    @Test void repeatedCleanupRetainsSeaButRemovesGroupsAndGrantOverrides() {
+        var plan = PortalStartup.load();
+        var attrs = new java.util.HashMap<>(Map.of("oauth2.device.authorization.grant.enabled", "true",
+                "access.token.lifespan", "9999", "startup.otp.label.s3r.ch", "s3r.ch"));
+        var mappers = new java.util.ArrayList<ProtocolMapperModel>();
+        for (String name : java.util.List.of("groups", "s3rch-sea-claims")) {
+            var mapper = new ProtocolMapperModel();
+            mapper.setId(name);
+            mapper.setName(name);
+            mapper.setProtocol("openid-connect");
+            mappers.add(mapper);
+        }
+        var client = (ClientModel) Proxy.newProxyInstance(ClientModel.class.getClassLoader(),
+                new Class<?>[]{ClientModel.class}, (instance, method, args) -> switch (method.getName()) {
+                    case "getAttribute" -> attrs.get(args[0]);
+                    case "removeAttribute" -> attrs.remove(args[0]);
+                    case "getProtocolMappersStream" -> mappers.stream();
+                    case "removeProtocolMapper" -> mappers.remove(args[0]);
+                    default -> throw new AssertionError(method);
+                });
+        PortalStartup.cleanBrowser(client, plan);
+        PortalStartup.cleanBrowser(client, plan);
+        assertEquals(Map.of("startup.otp.label.s3r.ch", "s3r.ch"), attrs);
+        assertEquals(1, mappers.size());
+        assertEquals("s3rch-sea-claims", mappers.getFirst().getName());
     }
 
     @Test void microsoftUsesDedicatedRegistrationAndConfiguredWorkIssuer() {
