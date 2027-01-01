@@ -27,6 +27,10 @@ class FakeMasterAdmin:
         self.groups: dict[str, list] = {}
 
     def get(self, path: str):
+        if path.startswith("/clients/") and path.count("/") == 2:
+            cid = path.split("/")[2]
+            client = next(c for c in self.clients.values() if c["id"] == cid)
+            return dict(client)
         if path.startswith("/clients?clientId="):
             name = path.split("=", 1)[1]
             matches = [c for c in self.clients.values() if c["clientId"] == name]
@@ -161,6 +165,23 @@ def test_apply_propagates_service_account_lookup_failures():
         raise AssertionError("expected failure")
     except R["ReconcilerAdminError"] as err:
         assert err.http_status == 503
+
+
+def test_apply_preflight_rejects_role_emitting_mappers():
+    admin = FakeMasterAdmin()
+    admin.clients[R["CLIENT_ID"]] = {
+        "id": "reconciler-id",
+        "clientId": R["CLIENT_ID"],
+        "serviceAccountsEnabled": True,
+        "protocolMappers": [
+            {"name": "extra-roles", "protocol": "openid-connect", "protocolMapper": "oidc-hardcoded-role-mapper"},
+        ],
+    }
+    try:
+        R["apply"](admin, [_jwk("kid")])
+        raise AssertionError("expected failure")
+    except RuntimeError as err:
+        assert "role-emitting protocol mappers" in str(err)
 
 
 def test_apply_preflight_rejects_privileged_realm_roles():

@@ -31,6 +31,13 @@ MASTER_REALM = "master"
 REALM_CLIENT_SUFFIX = "-realm"
 MANAGE_CLIENTS = "manage-clients"
 DEFAULT_SCOPES = ("basic", "kc-admin-api")
+ROLE_MAPPER_PROVIDERS = frozenset(
+    {
+        "oidc-hardcoded-role-mapper",
+        "oidc-usermodel-realm-role-mapper",
+        "oidc-usermodel-client-role-mapper",
+    }
+)
 
 
 class ReconcilerAdminError(RuntimeError):
@@ -329,6 +336,27 @@ def _audit_effective_role_expansion(
                 raise ReconcilerAdminError("Reconciler effective grants span unexpected client containers")
 
 
+def _assert_client_mapper_shape(admin: MasterAdmin, client_uuid: str) -> None:
+    client = admin.get("/clients/" + quote(client_uuid, safe=""))
+    if not isinstance(client, dict):
+        raise ReconcilerAdminError("Reconciler client record unavailable")
+    mappers = client.get("protocolMappers") or []
+    if not isinstance(mappers, list):
+        raise ReconcilerAdminError("Reconciler client mapper inventory unavailable")
+    for mapper in mappers:
+        if not isinstance(mapper, dict):
+            raise ReconcilerAdminError("Reconciler client mapper inventory unavailable")
+        if mapper.get("protocolMapper") in ROLE_MAPPER_PROVIDERS:
+            raise ReconcilerAdminError("Reconciler client has role-emitting protocol mappers")
+    defaults = set(client.get("defaultClientScopes") or [])
+    allowed = set(DEFAULT_SCOPES)
+    if defaults and not defaults.issubset(allowed):
+        raise ReconcilerAdminError("Reconciler client has unexpected default client scopes")
+    optional = set(client.get("optionalClientScopes") or [])
+    if optional:
+        raise ReconcilerAdminError("Reconciler client has unexpected optional client scopes")
+
+
 def _preflight_service_account_realm_roles(admin: MasterAdmin, subject: str) -> None:
     realm_role_path = "/users/" + quote(subject, safe="") + "/role-mappings/realm"
     realm_maps = _rows(admin.get(realm_role_path))
@@ -349,6 +377,7 @@ def assert_reconciler_grants_adoptable(
     if subject is None:
         return
     _preflight_service_account_realm_roles(admin, subject)
+    _assert_client_mapper_shape(admin, client_uuid)
     realm_client = _client(admin, realm_client_id)
     assert realm_client and realm_client.get("id")
     role = _manage_clients_role(admin, realm_client_id)

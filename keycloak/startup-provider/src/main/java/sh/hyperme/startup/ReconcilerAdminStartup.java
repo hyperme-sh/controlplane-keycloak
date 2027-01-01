@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import org.keycloak.models.ClientModel;
 import org.keycloak.models.ClientScopeModel;
+import org.keycloak.models.ProtocolMapperModel;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.KeycloakSessionFactory;
 import org.keycloak.models.RealmModel;
@@ -35,6 +36,11 @@ final class ReconcilerAdminStartup {
     static final String CLIENT_ID = "spanopticon-reconciler";
     static final String TARGET_REALM = "controlplane";
     static final String MANAGE_CLIENTS = "manage-clients";
+    static final Set<String> ROLE_MAPPER_PROVIDERS = Set.of(
+            "oidc-hardcoded-role-mapper",
+            "oidc-usermodel-realm-role-mapper",
+            "oidc-usermodel-client-role-mapper");
+    static final Set<String> DEFAULT_SCOPE_NAMES = Set.of("basic", "kc-admin-api");
 
     static void register(KeycloakSessionFactory factory) {
         if (!"true".equalsIgnoreCase(System.getenv("SPANOPTICON_RECONCILER_ADMIN_PROVISION"))) return;
@@ -148,7 +154,23 @@ final class ReconcilerAdminStartup {
         }
     }
 
+    static void assertClientMapperShape(ClientModel client) {
+        for (ProtocolMapperModel mapper : client.getProtocolMappersStream().toList()) {
+            if (ROLE_MAPPER_PROVIDERS.contains(mapper.getProtocolMapper())) {
+                throw new IllegalStateException("Reconciler client has role-emitting protocol mappers");
+            }
+        }
+        Set<String> defaults = client.getClientScopes(true).keySet();
+        if (!defaults.isEmpty() && !DEFAULT_SCOPE_NAMES.containsAll(defaults)) {
+            throw new IllegalStateException("Reconciler client has unexpected default client scopes");
+        }
+        if (!client.getClientScopes(false).isEmpty()) {
+            throw new IllegalStateException("Reconciler client has unexpected optional client scopes");
+        }
+    }
+
     static void assertAdoptable(ClientModel client, UserModel serviceAccount, RoleModel manageClients) {
+        assertClientMapperShape(client);
         if (serviceAccount.getGroupsStream().findAny().isPresent()) {
             throw new IllegalStateException("Reconciler service account must not belong to groups");
         }
