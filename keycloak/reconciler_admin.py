@@ -273,6 +273,18 @@ def _inspect_reconciler_grants(
         raise ReconcilerAdminError("Reconciler client effective grants differ from manage-clients only")
 
 
+def _preflight_service_account_realm_roles(admin: MasterAdmin, subject: str) -> None:
+    realm_role_path = "/users/" + quote(subject, safe="") + "/role-mappings/realm"
+    realm_maps = _rows(admin.get(realm_role_path))
+    default_name = f"default-roles-{MASTER_REALM}"
+    if any(item.get("name") not in {default_name} for item in realm_maps if item.get("name")):
+        raise ReconcilerAdminError("Reconciler service account has unexpected realm roles")
+    if realm_maps:
+        admin.delete(realm_role_path, realm_maps)
+        if _rows(admin.get(realm_role_path)):
+            raise ReconcilerAdminError("Reconciler service account realm roles could not be cleared")
+
+
 def assert_reconciler_grants_adoptable(
     admin: MasterAdmin, client_uuid: str, realm_client_id: str, *, client: dict[str, Any]
 ) -> None:
@@ -280,6 +292,7 @@ def assert_reconciler_grants_adoptable(
     subject = _service_account_subject_optional(admin, client_uuid, client=client)
     if subject is None:
         return
+    _preflight_service_account_realm_roles(admin, subject)
     realm_client = _client(admin, realm_client_id)
     assert realm_client and realm_client.get("id")
     role = _realm_role(admin, realm_client_id, MANAGE_CLIENTS)

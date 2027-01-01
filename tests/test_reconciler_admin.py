@@ -154,6 +154,21 @@ def test_apply_propagates_service_account_lookup_failures():
         assert err.http_status == 503
 
 
+def test_apply_preflight_rejects_privileged_realm_roles():
+    admin = FakeMasterAdmin()
+    admin.clients[R["CLIENT_ID"]] = {
+        "id": "reconciler-id",
+        "clientId": R["CLIENT_ID"],
+        "serviceAccountsEnabled": True,
+    }
+    admin.realm_mappings["svc-spanopticon-reconciler"] = [{"id": "admin", "name": "admin"}]
+    try:
+        R["apply"](admin, [_jwk("kid")])
+        raise AssertionError("expected failure")
+    except RuntimeError as err:
+        assert "unexpected realm roles" in str(err)
+
+
 def test_apply_clears_bearer_only_on_existing_client():
     admin = FakeMasterAdmin()
     admin.clients[R["CLIENT_ID"]] = {

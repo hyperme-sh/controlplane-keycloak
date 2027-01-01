@@ -13,11 +13,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.keycloak.models.ClientModel;
+import org.keycloak.models.ClientScopeModel;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.KeycloakSessionFactory;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.RoleModel;
 import org.keycloak.models.UserModel;
+import org.keycloak.models.utils.RoleUtils;
 import org.keycloak.models.dblock.DBLockManager;
 import org.keycloak.models.dblock.DBLockProvider;
 import org.keycloak.models.utils.KeycloakModelUtils;
@@ -61,16 +63,19 @@ final class ReconcilerAdminStartup {
         String clientId = env.getOrDefault("SPANOPTICON_RECONCILER_CLIENT_ID", CLIENT_ID).strip();
         if (clientId.isEmpty()) throw new IllegalStateException("Missing SPANOPTICON_RECONCILER_CLIENT_ID");
         ClientModel client = master.getClientByClientId(clientId);
+        RoleModel manageClients = realmClient.getRole(MANAGE_CLIENTS);
+        if (manageClients == null) throw new IllegalStateException("manage-clients unavailable on " + realmClientId);
         if (client == null) {
             ClientRepresentation rep = spec(clientId, keys);
             client = RepresentationToModel.createClient(session, master, rep);
         } else {
+            UserModel existingServiceAccount = session.users().getServiceAccount(client);
+            if (existingServiceAccount != null) assertAdoptable(client, existingServiceAccount, manageClients);
             updateClient(client, keys);
+            enforceDefaultClientScopes(client, master);
         }
         var clientManager = new ClientManager(new RealmManager(session));
         if (session.users().getServiceAccount(client) == null) clientManager.enableServiceAccount(client);
-        RoleModel manageClients = realmClient.getRole(MANAGE_CLIENTS);
-        if (manageClients == null) throw new IllegalStateException("manage-clients unavailable on " + realmClientId);
         enforceClientScope(client, manageClients);
         UserModel serviceAccount = session.users().getServiceAccount(client);
         if (serviceAccount == null) throw new IllegalStateException("Reconciler service account unavailable");
@@ -114,6 +119,38 @@ final class ReconcilerAdminStartup {
         client.setFullScopeAllowed(false);
         for (var entry : jwtAttributes(keys).entrySet()) {
             client.setAttribute(entry.getKey(), entry.getValue());
+        }
+    }
+
+    static void enforceDefaultClientScopes(ClientModel client, RealmModel realm) {
+        for (String name : List.of("basic", "kc-admin-api")) {
+            if (client.getClientScopes(true).containsKey(name)) continue;
+            ClientScopeModel scope = realm.getClientScopesStream()
+                    .filter(item -> name.equals(item.getName())).findFirst()
+                    .orElseThrow(() -> new IllegalStateException("Missing client scope " + name));
+            client.addClientScope(scope, true);
+        }
+    }
+
+    static void assertAdoptable(ClientModel client, UserModel serviceAccount, RoleModel manageClients) {
+        if (serviceAccount.getGroupsStream().findAny().isPresent()) {
+            throw new IllegalStateException("Reconciler service account must not belong to groups");
+        }
+        for (RoleModel role : serviceAccount.getRealmRoleMappingsStream().toList()) {
+            if (!"default-roles-master".equals(role.getName())) {
+                throw new IllegalStateException("Reconciler service account has unexpected realm roles");
+            }
+        }
+        serviceAccount.getRealmRoleMappingsStream().toList().forEach(serviceAccount::deleteRoleMapping);
+        for (RoleModel role : RoleUtils.getDeepUserRoleMappings(serviceAccount)) {
+            if (!manageClients.equals(role)) {
+                throw new IllegalStateException("Reconciler service account has unexpected effective grants");
+            }
+        }
+        for (RoleModel role : client.getScopeMappingsStream().toList()) {
+            if (!manageClients.equals(role)) {
+                throw new IllegalStateException("Reconciler client has unexpected role scopes");
+            }
         }
     }
 
