@@ -362,6 +362,8 @@ def apply(admin: MasterAdmin, public_keys: list[dict[str, Any]], *, client_id: s
     for field in (
         "enabled",
         "publicClient",
+        "bearerOnly",
+        "consentRequired",
         "clientAuthenticatorType",
         "serviceAccountsEnabled",
         "standardFlowEnabled",

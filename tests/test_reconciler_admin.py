@@ -154,6 +154,19 @@ def test_apply_propagates_service_account_lookup_failures():
         assert err.http_status == 503
 
 
+def test_apply_clears_bearer_only_on_existing_client():
+    admin = FakeMasterAdmin()
+    admin.clients[R["CLIENT_ID"]] = {
+        "id": "reconciler-id",
+        "clientId": R["CLIENT_ID"],
+        "bearerOnly": True,
+        "serviceAccountsEnabled": False,
+        "clientAuthenticatorType": "client-secret",
+    }
+    R["apply"](admin, [_jwk("kid")])
+    assert admin.clients[R["CLIENT_ID"]]["bearerOnly"] is False
+
+
 def test_apply_skips_preflight_when_service_account_missing():
     admin = FakeMasterAdmin()
     admin.clients[R["CLIENT_ID"]] = {

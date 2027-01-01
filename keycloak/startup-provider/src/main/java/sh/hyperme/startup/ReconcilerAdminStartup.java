@@ -104,6 +104,8 @@ final class ReconcilerAdminStartup {
     static void updateClient(ClientModel client, List<Map<String, String>> keys) {
         client.setEnabled(true);
         client.setPublicClient(false);
+        client.setBearerOnly(false);
+        client.setConsentRequired(false);
         client.setClientAuthenticatorType("client-jwt");
         client.setStandardFlowEnabled(false);
         client.setImplicitFlowEnabled(false);
