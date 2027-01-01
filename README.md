@@ -609,6 +609,12 @@ parser errors stay generic. No identifiers or private values are printed.
 It checks only the supplied links and does not authenticate a browser or
 establish ownership of a newly added identity.
 
+### Reconciler admin and service `private_key_jwt`
+
+See [docs/features/service-client-credentials.md](docs/features/service-client-credentials.md)
+for the master-realm reconciler bootstrap client, required environment settings, and
+the ES384 inline-JWKS shape the reconciler applies to service clients.
+
 ### Automatic production Portal setup
 
 The production ACA tag rollout sets `HYPERMESH_PORTAL_RECONCILE=true`.
