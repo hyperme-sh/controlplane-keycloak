@@ -21,6 +21,9 @@ class FakeMasterAdmin:
         self.mappings: dict[str, list] = {}
         self.realm_mappings: dict[str, list] = {}
         self.scope_mappings: dict[str, list] = {}
+        self.scope_inventory: dict[str, dict] = {}
+        self.composite: dict[str, list] = {}
+        self.groups: dict[str, list] = {}
 
     def get(self, path: str):
         if path.startswith("/clients?clientId="):
@@ -33,9 +36,32 @@ class FakeMasterAdmin:
         if "/service-account-user" in path:
             cid = path.split("/")[2]
             client = next(c for c in self.clients.values() if c["id"] == cid)
+            if not client.get("serviceAccountsEnabled"):
+                raise R["ReconcilerAdminError"]("service account unavailable")
             user_id = "svc-" + client["clientId"]
             self.users.setdefault(user_id, {"id": user_id})
             return self.users[user_id]
+        if path.endswith("/scope-mappings") and "/scope-mappings/clients/" not in path:
+            client_id = path.split("/")[2]
+            return self.scope_inventory.setdefault(
+                client_id,
+                {
+                    "realmMappings": [],
+                    "clientMappings": {
+                        "controlplane-realm": {
+                            "id": "realm-client",
+                            "client": "controlplane-realm",
+                            "mappings": self.scope_mappings.get(client_id, []),
+                        }
+                    },
+                },
+            )
+        if path.endswith("/groups"):
+            user = path.split("/")[2]
+            return self.groups.setdefault(user, [])
+        if path.endswith("/composite"):
+            user = path.split("/")[2]
+            return self.composite.setdefault(user, [])
         if path.endswith("/scope-mappings/clients/realm-client"):
             client_id = path.split("/")[2]
             return self.scope_mappings.setdefault(client_id, [])
@@ -109,11 +135,43 @@ def test_apply_creates_private_key_jwt_client_with_manage_clients_only():
     ]
 
 
+def test_apply_skips_preflight_when_service_account_missing():
+    admin = FakeMasterAdmin()
+    admin.clients[R["CLIENT_ID"]] = {
+        "id": "reconciler-id",
+        "clientId": R["CLIENT_ID"],
+        "serviceAccountsEnabled": False,
+        "clientAuthenticatorType": "client-secret",
+    }
+    R["apply"](admin, [_jwk("kid")])
+    client = admin.clients[R["CLIENT_ID"]]
+    assert client["serviceAccountsEnabled"] is True
+    assert client["clientAuthenticatorType"] == "client-jwt"
+
+
+def test_apply_preflights_excess_composite_grants_before_patch():
+    admin = FakeMasterAdmin()
+    admin.clients[R["CLIENT_ID"]] = {
+        "id": "reconciler-id",
+        "clientId": R["CLIENT_ID"],
+        "serviceAccountsEnabled": True,
+        "clientAuthenticatorType": "client-secret",
+    }
+    admin.mappings["svc-spanopticon-reconciler"] = [{"id": "role-manage", "name": "manage-clients"}]
+    admin.composite["svc-spanopticon-reconciler"] = [{"name": "manage-realm"}]
+    try:
+        R["apply"](admin, [_jwk("kid")])
+        raise AssertionError("expected failure")
+    except RuntimeError as err:
+        assert "effective grants" in str(err)
+
+
 def test_apply_preflights_excess_grants_before_patch():
     admin = FakeMasterAdmin()
     admin.clients[R["CLIENT_ID"]] = {
         "id": "reconciler-id",
         "clientId": R["CLIENT_ID"],
+        "serviceAccountsEnabled": True,
         "clientAuthenticatorType": "client-secret",
     }
     admin.mappings["svc-spanopticon-reconciler"] = [
