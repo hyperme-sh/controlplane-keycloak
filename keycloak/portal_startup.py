@@ -5,6 +5,7 @@ from pathlib import Path
 from age_confirmation import PORTAL_PROFILE
 from idp_enterprise import claim_copy_mappers, microsoft_endpoints, token_claim_mappers
 from production_realm import _render
+from s3rch_web import CLIENT_ID, PRODUCTION_ORIGINS, SIGN_IN_PATHS
 from stage_hypermesh_broker import ALIAS, CALLBACK, FRONTEND_CLIENT_ID
 
 
@@ -29,7 +30,9 @@ def plan():
     for mapper in mappers:
         if mapper["identityProviderAlias"] == "microsoft":
             mapper["identityProviderAlias"] = ALIAS
-    return dict(realm=realm, profile=PORTAL_PROFILE, brokers=brokers, mappers=mappers)
+    redirects = [origin + path for origin in PRODUCTION_ORIGINS for path in SIGN_IN_PATHS]
+    browser = _render({CLIENT_ID: redirects})["clients"][0]
+    return dict(realm=realm, profile=PORTAL_PROFILE, brokers=brokers, mappers=mappers, browser=browser)
 
 
 if __name__ == "__main__":

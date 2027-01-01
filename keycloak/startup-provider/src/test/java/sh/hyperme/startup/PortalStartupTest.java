@@ -24,6 +24,22 @@ class PortalStartupTest {
         }
     }
 
+    @Test void productionBrowserIsSeparateFromPortalImport() {
+        var browser = PortalStartup.load().browser();
+        assertEquals("s3rch-web", browser.getClientId());
+        assertFalse(browser.isEnabled());
+        assertTrue(browser.isPublicClient());
+        assertEquals("S256", browser.getAttributes().get("pkce.code.challenge.method"));
+        assertEquals(Set.of("https://s3r.ch", "https://www.s3r.ch"), Set.copyOf(browser.getWebOrigins()));
+        assertEquals(26, Set.copyOf(browser.getRedirectUris()).size());
+        for (String uri : browser.getRedirectUris()) {
+            assertTrue(uri.startsWith("https://s3r.ch/") || uri.startsWith("https://www.s3r.ch/"));
+            assertFalse(uri.contains("*"));
+        }
+        assertEquals(Set.of("s3rch-sea-enrollment", "s3rch-sea-claims"),
+                browser.getProtocolMappers().stream().map(m -> m.getName()).collect(Collectors.toSet()));
+    }
+
     @Test void microsoftUsesDedicatedRegistrationAndConfiguredWorkIssuer() {
         var rep = Arrays.stream(PortalStartup.load().brokers())
                 .filter(b -> b.getAlias().equals("microsoft-hyperme")).findFirst().orElseThrow();
