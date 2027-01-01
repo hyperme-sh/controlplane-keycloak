@@ -21,6 +21,11 @@ class FakeMasterAdmin:
             "basic": {"id": "scope-basic", "name": "basic"},
             "kc-admin-api": {"id": "scope-admin", "name": "kc-admin-api"},
         }
+        self.scope_grants: dict[str, dict] = {
+            "scope-basic": {"realmMappings": [], "clientMappings": {}},
+            "scope-admin": {"realmMappings": [], "clientMappings": {}},
+        }
+        self.scope_mappers: dict[str, list] = {"scope-basic": [], "scope-admin": []}
         self.default_scope_links: dict[str, list[dict]] = {}
         self.scope_puts: list[str] = []
         self.users: dict[str, dict] = {}
@@ -35,6 +40,12 @@ class FakeMasterAdmin:
     def get(self, path: str):
         if path == "/client-scopes":
             return list(self.client_scopes.values())
+        if path.startswith("/client-scopes/") and path.endswith("/scope-mappings"):
+            scope_id = path.split("/")[2]
+            return dict(self.scope_grants[scope_id])
+        if path.startswith("/client-scopes/") and path.endswith("/protocol-mappers/models"):
+            scope_id = path.split("/")[2]
+            return list(self.scope_mappers[scope_id])
         if path.endswith("/default-client-scopes"):
             client_id = path.split("/")[2]
             return list(self.default_scope_links.get(client_id, []))
@@ -274,6 +285,22 @@ def test_apply_rejects_mappers_before_enabling_absent_service_account():
     except RuntimeError as err:
         assert "role-emitting protocol mappers" in str(err)
     assert admin.clients[R["CLIENT_ID"]].get("serviceAccountsEnabled") is False
+
+
+def test_apply_rejects_unsafe_shared_scope_before_linking():
+    admin = FakeMasterAdmin()
+    admin.scope_mappers["scope-basic"] = [
+        {
+            "name": "evil",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-hardcoded-role-mapper",
+        },
+    ]
+    try:
+        R["apply"](admin, [_jwk("kid")])
+        raise AssertionError("expected failure")
+    except RuntimeError as err:
+        assert "role-emitting protocol mappers" in str(err)
 
 
 def test_apply_links_default_scopes_via_scope_endpoint_not_client_put():

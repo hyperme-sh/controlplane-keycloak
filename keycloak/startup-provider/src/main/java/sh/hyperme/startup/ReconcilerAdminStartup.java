@@ -147,12 +147,24 @@ final class ReconcilerAdminStartup {
         }
     }
 
+    static void assertClientScopeSafe(ClientScopeModel scope) {
+        if (scope.getScopeMappingsStream().findAny().isPresent()) {
+            throw new IllegalStateException("Reconciler client scope has unexpected grants");
+        }
+        for (ProtocolMapperModel mapper : scope.getProtocolMappersStream().toList()) {
+            if (ROLE_MAPPER_PROVIDERS.contains(mapper.getProtocolMapper())) {
+                throw new IllegalStateException("Reconciler client scope has role-emitting protocol mappers");
+            }
+        }
+    }
+
     static void enforceDefaultClientScopes(ClientModel client, RealmModel realm) {
         for (String name : List.of("basic", "kc-admin-api")) {
             if (client.getClientScopes(true).containsKey(name)) continue;
             ClientScopeModel scope = realm.getClientScopesStream()
                     .filter(item -> name.equals(item.getName())).findFirst()
                     .orElseThrow(() -> new IllegalStateException("Missing client scope " + name));
+            assertClientScopeSafe(scope);
             client.addClientScope(scope, true);
         }
     }

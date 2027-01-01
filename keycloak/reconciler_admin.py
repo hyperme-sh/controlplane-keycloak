@@ -355,6 +355,10 @@ def _assert_client_mapper_shape(admin: MasterAdmin, client_uuid: str) -> None:
     optional = set(client.get("optionalClientScopes") or [])
     if optional:
         raise ReconcilerAdminError("Reconciler client has unexpected optional client scopes")
+    client_path = "/clients/" + quote(client_uuid, safe="")
+    for item in _rows(admin.get(client_path + "/default-client-scopes")):
+        if item.get("name") in DEFAULT_SCOPES and item.get("id"):
+            _assert_client_scope_safe(admin, str(item["id"]))
 
 
 def _preflight_service_account_realm_roles(admin: MasterAdmin, subject: str) -> None:
@@ -380,6 +384,28 @@ def _client_scope_ids(admin: MasterAdmin) -> dict[str, str]:
     return ids
 
 
+def _assert_client_scope_safe(admin: MasterAdmin, scope_id: str) -> None:
+    path = "/client-scopes/" + quote(scope_id, safe="")
+    grants = admin.get(path + "/scope-mappings")
+    if not isinstance(grants, dict):
+        raise ReconcilerAdminError("Reconciler client scope grant inventory unavailable")
+    if _rows(grants.get("realmMappings", [])):
+        raise ReconcilerAdminError("Reconciler client scope has unexpected realm grants")
+    client_maps = grants.get("clientMappings")
+    if client_maps is None:
+        client_maps = {}
+    elif not isinstance(client_maps, dict):
+        raise ReconcilerAdminError("Reconciler client scope grant inventory unavailable")
+    if client_maps:
+        raise ReconcilerAdminError("Reconciler client scope has unexpected client grants")
+    mappers = _rows(admin.get(path + "/protocol-mappers/models"))
+    for mapper in mappers:
+        if not isinstance(mapper, dict):
+            raise ReconcilerAdminError("Reconciler client scope mapper inventory unavailable")
+        if mapper.get("protocolMapper") in ROLE_MAPPER_PROVIDERS:
+            raise ReconcilerAdminError("Reconciler client scope has role-emitting protocol mappers")
+
+
 def _ensure_default_client_scopes(admin: MasterAdmin, client_uuid: str) -> None:
     """Attach default scopes through the linkage API; client PUT ignores scope lists on 26.8."""
     scope_ids = _client_scope_ids(admin)
@@ -389,7 +415,9 @@ def _ensure_default_client_scopes(admin: MasterAdmin, client_uuid: str) -> None:
     for name in DEFAULT_SCOPES:
         if name in linked_names:
             continue
-        admin.put(client_path + "/default-client-scopes/" + quote(scope_ids[name], safe=""), {})
+        scope_id = scope_ids[name]
+        _assert_client_scope_safe(admin, scope_id)
+        admin.put(client_path + "/default-client-scopes/" + quote(scope_id, safe=""), {})
 
 
 def assert_reconciler_grants_adoptable(

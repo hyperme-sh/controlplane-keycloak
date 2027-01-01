@@ -8,6 +8,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.keycloak.models.ProtocolMapperModel;
 import org.keycloak.models.ClientModel;
+import org.keycloak.models.ClientScopeModel;
+import org.keycloak.models.RoleModel;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ReconcilerAdminStartupTest {
@@ -36,6 +38,17 @@ class ReconcilerAdminStartupTest {
                 "{\"keys\":[" + "{\"kty\":\"EC\",\"crv\":\"P-384\",\"kid\":\"x\",\"alg\":\"ES384\",\"use\":\"sig\",\"x\":\"1\",\"y\":\"2\"},"
                         + "{\"kty\":\"EC\",\"crv\":\"P-384\",\"kid\":\"x\",\"alg\":\"ES384\",\"use\":\"sig\",\"x\":\"3\",\"y\":\"4\"}]}");
         assertThrows(IllegalStateException.class, () -> ReconcilerAdminStartup.loadPublicJwks(env));
+    }
+
+    @Test void assertClientScopeSafeRejectsRoleEmittingMappers() {
+        var mapper = new ProtocolMapperModel();
+        mapper.setProtocolMapper("oidc-hardcoded-role-mapper");
+        var scope = fixture(ClientScopeModel.class, (method, args) -> switch (method) {
+            case "getScopeMappingsStream" -> Stream.<RoleModel>empty();
+            case "getProtocolMappersStream" -> Stream.of(mapper);
+            default -> throw new AssertionError(method);
+        });
+        assertThrows(IllegalStateException.class, () -> ReconcilerAdminStartup.assertClientScopeSafe(scope));
     }
 
     @Test void assertClientMapperShapeRejectsRoleEmittingMappersWithoutServiceAccount() {
