@@ -333,6 +333,61 @@ def test_apply_rejects_unsafe_shared_scope_before_linking():
     assert R["CLIENT_ID"] not in admin.clients
 
 
+def test_apply_discards_fresh_client_after_timeout():
+    class Admin(FakeMasterAdmin):
+        def post(self, path: str, payload):
+            if path == "/clients":
+                return super().post(path, payload)
+            raise TimeoutError("request timed out")
+
+    admin = Admin()
+    try:
+        R["apply"](admin, [_jwk("kid")])
+        raise AssertionError("expected failure")
+    except TimeoutError as err:
+        assert "timed out" in str(err)
+    assert R["CLIENT_ID"] not in admin.clients
+
+
+def test_apply_discards_fresh_client_after_connection_error():
+    class Admin(FakeMasterAdmin):
+        def post(self, path: str, payload):
+            if path == "/clients":
+                return super().post(path, payload)
+            raise ConnectionError("connection reset")
+
+    admin = Admin()
+    try:
+        R["apply"](admin, [_jwk("kid")])
+        raise AssertionError("expected failure")
+    except ConnectionError as err:
+        assert "connection reset" in str(err)
+    assert R["CLIENT_ID"] not in admin.clients
+
+
+def test_apply_reraises_original_error_when_discard_also_fails():
+    class Admin(FakeMasterAdmin):
+        def post(self, path: str, payload):
+            if path == "/clients":
+                return super().post(path, payload)
+            raise ConnectionError("broken pipe")
+
+        def delete(self, path: str, payload=None):
+            if path.startswith("/clients/") and path.count("/") == 2:
+                raise OSError("delete refused")
+            return super().delete(path, payload)
+
+    admin = Admin()
+    try:
+        R["apply"](admin, [_jwk("kid")])
+        raise AssertionError("expected failure")
+    except ConnectionError as err:
+        assert "broken pipe" in str(err)
+        assert isinstance(err.__cause__, OSError)
+        assert "delete refused" in str(err.__cause__)
+    assert R["CLIENT_ID"] in admin.clients
+
+
 def test_apply_discards_fresh_client_when_linked_scope_audit_fails():
     class InheritsUnexpectedScope(FakeMasterAdmin):
         def post(self, path: str, payload):
