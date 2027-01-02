@@ -132,7 +132,7 @@ def test_declared_client_login_refresh_and_realm_patch_rollback(provider):
     baseline = render({'fyberlabs-web': 'https://fyberlabs.com/auth/callback',
         'controlplane-frontend': 'https://portal.hyperme.sh/api/auth/callback/keycloak',
         's3rch-web': 'https://s3r.ch/',
-        'windage-web': 'https://tennesseewindage.com/auth/callback'})
+        })
     baseline['realm'] = name
     for client in baseline['clients']:
         if client['clientId'] in clients:

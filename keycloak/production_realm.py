@@ -8,14 +8,23 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from age_confirmation import PORTAL_MAPPER
+from production_site_extensions import extra_production_sites
 from s3rch_web import ENROLLMENT_AUDIENCE, PRODUCTION_ORIGINS, SIGN_IN_PATHS, SEA_CLAIMS_MAPPER
 
-SITES = {
+CORE_SITES = {
     "fyberlabs-web": {"fyberlabs.com", "www.fyberlabs.com"},
     "controlplane-frontend": {"hyperme.sh", "portal.hyperme.sh"},
     "s3rch-web": {"s3r.ch", "www.s3r.ch"},
-    "windage-web": {"tennesseewindage.com", "www.tennesseewindage.com"},
 }
+
+
+def production_sites() -> dict[str, set[str]]:
+    merged = {key: set(value) for key, value in CORE_SITES.items()}
+    for client_id, hosts in extra_production_sites().items():
+        if client_id in merged:
+            raise ValueError("duplicate production site client id")
+        merged[client_id] = set(hosts)
+    return merged
 
 
 def validate_callback(client_id, value):
@@ -28,7 +37,8 @@ def validate_callback(client_id, value):
             raise ValueError("Exact production callback required")
         return value
     url = urlsplit(value)
-    if (url.scheme != "https" or url.netloc not in SITES[client_id]
+    sites = production_sites()
+    if (url.scheme != "https" or url.netloc not in sites[client_id]
             or not re.fullmatch(r"/[A-Za-z0-9._~!$&'()+,;=:@/-]+", url.path)
             or any(part in (".", "..") for part in url.path.split("/"))):
         raise ValueError("Exact production callback required")
@@ -36,8 +46,9 @@ def validate_callback(client_id, value):
 
 
 def render(callbacks):
-    if not isinstance(callbacks, dict) or set(callbacks) != set(SITES):
-        raise ValueError("All four production site callbacks are required")
+    sites = production_sites()
+    if not isinstance(callbacks, dict) or set(callbacks) != set(sites):
+        raise ValueError("All production site callbacks are required")
     return _render(callbacks)
 
 

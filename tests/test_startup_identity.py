@@ -123,11 +123,11 @@ class StartupTests(unittest.TestCase):
             observe_scoped(config, person | {'broker_subject': upstream}, acl, fetch)
         fetch.assert_not_called()
 
-    def test_fyberlabs_site_observes_existing_owner_without_changing_the_broker(self):
+    def test_example_site_observes_existing_owner_without_changing_the_broker(self):
         from startup_contract import binding_fingerprint
         c = self.config
         body = c['binding']
-        body['organizations'] = {'fyberlabs': body['organizations']['fyberlabs'] | {'roles': ['owner']}}
+        body['organizations'] = {'example': body['organizations']['example'] | {'roles': ['owner']}}
         body['platform_admin'] = {'hyperme.sh': False, 'spanopticon': False}
         body['keycloak_admin'] = {'realm': 'controlplane', 'enabled': False}
         body['entra']['broker'] = 'microsoft-hyperme'
@@ -141,7 +141,7 @@ class StartupTests(unittest.TestCase):
         base = 'https://login.microsoftonline.com/common'
         settings.update(jwksUrl=base + '/discovery/v2.0/keys', tokenUrl=base + '/oauth2/v2.0/token')
         subject = self.person['broker_subject']
-        admin.users[subject] = {'id': subject, 'enabled': True}
+        admin.users[subject] = {'id': subject, 'enabled': True, 'email': c['owner']['profile']['email']}
         admin.links[subject] = [{'identityProvider': 'microsoft-hyperme', 'userId': body['entra']['subject']}]
         before = copy.deepcopy(admin.__dict__)
         self.assertEqual(reconcile(admin, c, self.person, self.acl)['broker_subject'], subject)

@@ -70,8 +70,8 @@ def observe_scoped(config, person, acl, fetch):
             'broker_subject': subject, 'keycloak_admin': False, 'application_permissions': []}
 
 
-def observe_fyberlabs_site(admin, config, person, stamp):
-    """A completed site login already owns the user and the federated link."""
+def observe_shared_site_login(admin, config, person, stamp):
+    """A completed production site login already owns the user and federated link."""
     entra = config['binding']['entra']
     alias = entra['broker']
     subject = person['broker_subject']
@@ -109,10 +109,15 @@ def reconcile(admin,config,person,acl,*,entra_secret=None):
     stamp = configured_state(config, person, acl)
     if config['binding']['version'] == 2:
         return observe_synthetic(admin, config, person, stamp)
-    first_fyberlabs = set(config['binding']['organizations']) == {'fyberlabs'}
+    organizations = config['binding']['organizations']
+    scoped_site_owner = (
+        len(organizations) == 1
+        and next(iter(organizations.values()))['roles'] == ['owner']
+    )
+    first_fyberlabs = set(organizations) == {'fyberlabs'}
     entra=config['binding']['entra'];alias=entra['broker'];provider_path='/identity-provider/instances/'+quote(alias,safe='')
-    if first_fyberlabs and alias == 'microsoft-hyperme':
-        return observe_fyberlabs_site(admin, config, person, stamp)
+    if scoped_site_owner and alias == 'microsoft-hyperme':
+        return observe_shared_site_login(admin, config, person, stamp)
     subject=person['broker_subject'];encoded=quote(subject,safe='')
     username='startup-'+person['person_id']
     current=admin.get_optional('/users/'+encoded)
