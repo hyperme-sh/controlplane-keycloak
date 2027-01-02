@@ -18,6 +18,7 @@ a second one. ``s3rch-web`` does not add an identity provider.
 from __future__ import annotations
 
 import json
+import re
 import os
 import sys
 import urllib.error
@@ -265,10 +266,27 @@ def disabled_site_broker(template: dict[str, Any], provider: str, site: str,
     }
 
 
+_EXTRA_SITE_BROKERS_ENV = "CONTROLPLANE_KEYCLOAK_EXTRA_SITE_BROKERS"
+
+
+def _extra_site_broker_slugs() -> tuple[str, ...]:
+    raw = _env(_EXTRA_SITE_BROKERS_ENV)
+    if not raw:
+        return ()
+    try:
+        items = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ConfigureError(f"{_EXTRA_SITE_BROKERS_ENV} must be a JSON array of lowercase site slugs") from exc
+    if not isinstance(items, list) or not all(isinstance(s, str) and re.fullmatch(r"[a-z][a-z0-9-]{0,31}", s) for s in items):
+        raise ConfigureError(f"{_EXTRA_SITE_BROKERS_ENV} must be a JSON array of lowercase site slugs")
+    return tuple(dict.fromkeys(items))
+
+
 def prepare_site_brokers(admin: AdminClient) -> None:
     """Stage new aliases without enabling sign-in or changing existing links."""
+    sites = ("s3rch",) + tuple(s for s in _extra_site_broker_slugs() if s != "s3rch")
     pairs = [(provider, site) for provider in ("microsoft", "github", "google")
-             for site in ("fyberlabs", "s3rch", "windage")]
+             for site in sites]
     pairs.append(("microsoft", "hyperme"))
     pending = []
     for provider, site in pairs:

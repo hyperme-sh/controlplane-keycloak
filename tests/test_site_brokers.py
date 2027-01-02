@@ -253,3 +253,42 @@ def test_invalid_tenant_names_settings_without_values(portal):
     assert "KC_IDP_MICROSOFT_TENANT_ID" in str(error.value)
     assert "KC_IDP_MICROSOFT_ALLOWED_TENANT_IDS" in str(error.value)
     assert "invalid-private" not in str(error.value)
+
+
+def test_extra_site_brokers_seam_loads_configured_slug_and_validates_env(broker, monkeypatch):
+    admin = Mock()
+    monkeypatch.setattr(
+        broker,
+        "_env",
+        {
+            "CONTROLPLANE_KEYCLOAK_EXTRA_SITE_BROKERS": '["tenant-a"]',
+            "KC_IDP_GITHUB_TENANT-A_CLIENT_ID": "cid",
+        }.get,
+    )
+    with pytest.raises(broker.ConfigureError, match="github-tenant-a"):
+        broker.prepare_site_brokers(admin)
+
+    monkeypatch.setattr(
+        broker,
+        "_env",
+        {"CONTROLPLANE_KEYCLOAK_EXTRA_SITE_BROKERS": "[bad-json"}.get,
+    )
+    with pytest.raises(broker.ConfigureError, match="CONTROLPLANE_KEYCLOAK_EXTRA_SITE_BROKERS"):
+        broker.prepare_site_brokers(admin)
+
+
+def test_production_site_extensions_supports_multiple_packs_and_names_env(monkeypatch, tmp_path):
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "keycloak"))
+    import production_site_extensions as ext
+
+    a = tmp_path / "a.json"
+    b = tmp_path / "b.json"
+    a.write_text('{"site-a": ["a.example"]}', encoding="utf-8")
+    b.write_text('{"site-b": ["b.example"]}', encoding="utf-8")
+    monkeypatch.setenv("CONTROLPLANE_KEYCLOAK_PRODUCTION_SITE_CLIENTS_PATH", f'["{a}", "{b}"]')
+    assert ext.extra_production_sites() == {"site-a": {"a.example"}, "site-b": {"b.example"}}
+
+    monkeypatch.setenv("CONTROLPLANE_KEYCLOAK_PRODUCTION_SITE_CLIENTS_PATH", str(tmp_path / "missing.json"))
+    with pytest.raises(FileNotFoundError, match="CONTROLPLANE_KEYCLOAK_PRODUCTION_SITE_CLIENTS_PATH"):
+        ext.extra_production_sites()
