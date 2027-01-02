@@ -44,7 +44,7 @@ def _client_assertion(private, client_id: str, token_url: str, kid: str) -> str:
             "sub": client_id,
             "aud": token_url,
             "jti": uuid.uuid4().hex,
-            "exp": int((now + timedelta(minutes=5)).timestamp()),
+            "exp": int((now + timedelta(seconds=30)).timestamp()),
         },
         private,
         algorithm="ES384",
