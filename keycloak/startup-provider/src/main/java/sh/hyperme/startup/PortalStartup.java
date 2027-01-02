@@ -19,7 +19,8 @@ import org.keycloak.util.JsonSerialization;
 /** Reconcile only the Portal-owned part of controlplane, after native migrations. */
 final class PortalStartup {
     record Plan(RealmRepresentation realm, UPAttribute profile, IdentityProviderRepresentation[] brokers,
-                IdentityProviderMapperRepresentation[] mappers) {}
+                IdentityProviderMapperRepresentation[] mappers, ClientRepresentation browser,
+                String[] clearedAttributes) {}
 
     static Plan load() {
         try (var input = PortalStartup.class.getResourceAsStream("/portal-startup.json")) {
@@ -103,6 +104,59 @@ final class PortalStartup {
                 throw new IllegalStateException("Conflicting Portal broker mapper " + rep.getName());
         }
         if (!client.isEnabled()) client.setEnabled(true);
+        if ("true".equals(env.get("HYPERMESH_S3RCH_RECONCILE")))
+            reconcileBrowser(session, realm, plan);
+    }
+
+    static void reconcileBrowser(KeycloakSession session, RealmModel realm, Plan plan) {
+        var spec = plan.browser();
+        var client = realm.getClientByClientId(spec.getClientId());
+        if (client == null) client = RepresentationToModel.createClient(session, realm, spec);
+        if (!client.isPublicClient() || !spec.getProtocol().equals(client.getProtocol())
+                || client.isServiceAccountsEnabled())
+            throw new IllegalStateException("Conflicting s3rch-web registration");
+        client.setRedirectUris(new java.util.HashSet<>(spec.getRedirectUris()));
+        client.setWebOrigins(new java.util.HashSet<>(spec.getWebOrigins()));
+        client.setFullScopeAllowed(false);
+        client.setStandardFlowEnabled(true);
+        client.setImplicitFlowEnabled(false);
+        client.setDirectAccessGrantsEnabled(false);
+        cleanBrowser(client, plan);
+        spec.getAttributes().forEach(client::setAttribute);
+        for (boolean required : new boolean[]{true, false}) {
+            for (var scope : java.util.List.copyOf(client.getClientScopes(required).values())) {
+                if (!required || !spec.getDefaultClientScopes().contains(scope.getName()))
+                    client.removeClientScope(scope);
+            }
+        }
+        for (String name : spec.getDefaultClientScopes()) {
+            if (client.getClientScopes(true).containsKey(name)) continue;
+            var scope = realm.getClientScopesStream().filter(item -> name.equals(item.getName()))
+                    .findFirst().orElseThrow(() -> new IllegalStateException("Missing scope " + name));
+            client.addClientScope(scope, true);
+        }
+        for (var rep : spec.getProtocolMappers()) {
+            var old = client.getProtocolMapperByName(rep.getProtocol(), rep.getName());
+            var model = RepresentationToModel.toModel(rep);
+            if (old == null) client.addProtocolMapper(model);
+            else if (!model.getProtocolMapper().equals(old.getProtocolMapper())
+                    || !model.getConfig().equals(old.getConfig())) {
+                model.setId(old.getId());
+                client.updateProtocolMapper(model);
+            }
+        }
+        client.setEnabled(true);
+    }
+
+    static void cleanBrowser(ClientModel client, Plan plan) {
+        for (var name : plan.clearedAttributes()) {
+            if (client.getAttribute(name) != null) client.removeAttribute(name);
+        }
+        for (var mapper : client.getProtocolMappersStream().toList()) {
+            if (plan.browser().getProtocolMappers().stream().noneMatch(rep ->
+                    rep.getProtocol().equals(mapper.getProtocol()) && rep.getName().equals(mapper.getName())))
+                client.removeProtocolMapper(mapper);
+        }
     }
 
     static void bind(IdentityProviderRepresentation rep, Map<String, String> env) {

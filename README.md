@@ -627,3 +627,9 @@ page. The shared Microsoft registration and user links remain unchanged.
 Provider credentials come from the runtime environment. No bootstrap admin
 or separate CLI invocation is needed. An image rollback does not undo realm
 changes. Without the production setting the provider skips reconciliation.
+
+For the static client, set `HYPERMESH_S3RCH_RECONCILE=true` alongside the
+Portal setting. In the same transaction Keycloak creates or updates the
+public `s3rch-web` client with the exact production sign-in URLs, both
+production origins, S256 and the SEA mappers. It retains the client ID and
+realm authentication flows, including MFA. No users or wallet links change.
