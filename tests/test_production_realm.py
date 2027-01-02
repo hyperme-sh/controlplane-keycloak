@@ -99,5 +99,5 @@ def test_portal_only_bootstrap(monkeypatch, capsys):
 
 
 def test_partial_file_still_requires_all_sites():
-    with pytest.raises(ValueError, match="All four"):
+    with pytest.raises(ValueError, match="All production site"):
         render({"controlplane-frontend": CALLBACKS["controlplane-frontend"]})

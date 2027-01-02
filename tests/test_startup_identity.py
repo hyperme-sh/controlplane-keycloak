@@ -123,11 +123,11 @@ class StartupTests(unittest.TestCase):
             observe_scoped(config, person | {'broker_subject': upstream}, acl, fetch)
         fetch.assert_not_called()
 
-    def test_fyberlabs_site_observes_existing_owner_without_changing_the_broker(self):
+    def test_example_site_observes_existing_owner_without_changing_the_broker(self):
         from startup_contract import binding_fingerprint
         c = self.config
         body = c['binding']
-        body['organizations'] = {'fyberlabs': body['organizations']['fyberlabs'] | {'roles': ['owner']}}
+        body['organizations'] = {'example': body['organizations']['example'] | {'roles': ['owner']}}
         body['platform_admin'] = {'hyperme.sh': False, 'spanopticon': False}
         body['keycloak_admin'] = {'realm': 'controlplane', 'enabled': False}
         body['entra']['broker'] = 'microsoft-hyperme'
