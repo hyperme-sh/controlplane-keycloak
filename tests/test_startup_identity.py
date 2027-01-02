@@ -141,7 +141,7 @@ class StartupTests(unittest.TestCase):
         base = 'https://login.microsoftonline.com/common'
         settings.update(jwksUrl=base + '/discovery/v2.0/keys', tokenUrl=base + '/oauth2/v2.0/token')
         subject = self.person['broker_subject']
-        admin.users[subject] = {'id': subject, 'enabled': True}
+        admin.users[subject] = {'id': subject, 'enabled': True, 'email': c['owner']['profile']['email']}
         admin.links[subject] = [{'identityProvider': 'microsoft-hyperme', 'userId': body['entra']['subject']}]
         before = copy.deepcopy(admin.__dict__)
         self.assertEqual(reconcile(admin, c, self.person, self.acl)['broker_subject'], subject)
