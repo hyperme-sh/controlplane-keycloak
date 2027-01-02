@@ -24,6 +24,24 @@ class PortalStartupTest {
         }
     }
 
+    @Test void portalHintsSelectVisibleProvidersWithDistinctRegistrations() {
+        var providers = Map.of("microsoft-hyperme", "oidc", "google", "google", "github", "github");
+        var env = Map.of(
+                "KC_IDP_MICROSOFT_HYPERME_CLIENT_ID", "microsoft-hyperme",
+                "KC_IDP_MICROSOFT_HYPERME_CLIENT_SECRET", "fixture-ms",
+                "KC_IDP_GOOGLE_CLIENT_ID", "google", "KC_IDP_GOOGLE_CLIENT_SECRET", "fixture-google",
+                "KC_IDP_GITHUB_CLIENT_ID", "github", "KC_IDP_GITHUB_CLIENT_SECRET", "fixture-github",
+                "PORTAL_MICROSOFT_TENANT", "common",
+                "PORTAL_MICROSOFT_WORK_DIRECTORIES", "00000000-0000-4000-8000-000000000001");
+        for (var broker : PortalStartup.load().brokers()) {
+            PortalStartup.bind(broker, env);
+            assertEquals(providers.get(broker.getAlias()), broker.getProviderId());
+            assertTrue(broker.isEnabled());
+            assertFalse(broker.isHideOnLogin());
+            assertEquals(broker.getAlias(), broker.getConfig().get("clientId"));
+        }
+    }
+
     @Test void microsoftUsesDedicatedRegistrationAndConfiguredWorkIssuer() {
         var rep = Arrays.stream(PortalStartup.load().brokers())
                 .filter(b -> b.getAlias().equals("microsoft-hyperme")).findFirst().orElseThrow();

@@ -605,6 +605,41 @@ def test_portal_terms_are_session_scoped(provider, monkeypatch):
         transport.delete("/admin/realms/controlplane", headers=headers).raise_for_status()
 
 
+def assert_portal_broker_redirects(transport, base, settings):
+    import base64
+    import hashlib
+    from urllib.parse import parse_qs, urlsplit
+
+    realm = "/realms/controlplane"
+    for alias, host, registration in (
+        ("microsoft-hyperme", "login.microsoftonline.com", "MICROSOFT_HYPERME"),
+        ("github", "github.com", "GITHUB"),
+        ("google", "accounts.google.com", "GOOGLE"),
+    ):
+        transport.cookies.clear()
+        digest = hashlib.sha256((uuid.uuid4().hex * 2).encode()).digest()
+        response = transport.get(realm + "/protocol/openid-connect/auth", params={
+            "client_id": "controlplane-frontend", "response_type": "code", "scope": "openid",
+            "redirect_uri": "https://portal.hyperme.sh/api/auth/callback/keycloak",
+            "state": uuid.uuid4().hex, "nonce": uuid.uuid4().hex, "kc_idp_hint": alias,
+            "code_challenge_method": "S256",
+            "code_challenge": base64.urlsafe_b64encode(digest).decode().rstrip("="),
+        })
+        # Follow only the disposable issuer's broker hop. Never request the provider URL.
+        broker = f"{realm}/broker/{alias}"
+        assert response.is_redirect
+        hop = urlsplit(response.headers["location"])
+        assert (hop.scheme, hop.netloc) == ("https", urlsplit(base).netloc)
+        assert hop.path == broker + "/login"
+        response = transport.get(broker + "/login?" + hop.query)
+        assert response.is_redirect
+        target = urlsplit(response.headers["location"])
+        assert (target.scheme, target.netloc) == ("https", host)
+        query = parse_qs(target.query, keep_blank_values=True)
+        assert query["client_id"] == [settings[f"KC_IDP_{registration}_CLIENT_ID"]]
+        assert query["redirect_uri"] == [base + broker + "/endpoint"]
+
+
 def test_automatic_portal_setup_survives_restart(tmp_path_factory):
     settings = {"HYPERMESH_PORTAL_RECONCILE": "true", "PORTAL_MICROSOFT_TENANT": "common",
                 "PORTAL_MICROSOFT_WORK_DIRECTORIES": str(uuid.uuid4()), "KC_DB_POOL_MAX_SIZE": "2"}
@@ -621,6 +656,7 @@ def test_automatic_portal_setup_survives_restart(tmp_path_factory):
             providers = scoped.get("/identity-provider/instances")
             assert {item["alias"] for item in providers if item["enabled"]} == {
                 "microsoft-hyperme", "github", "google"}
+            assert_portal_broker_redirects(transport, base, settings)
             return client["id"], {item["alias"]: item["internalId"] for item in providers}
 
         before = read_portal()
