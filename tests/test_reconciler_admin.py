@@ -96,7 +96,7 @@ class FakeMasterAdmin:
             return self.groups.setdefault(user, [])
         if path.endswith("/role-mappings/realm/composite"):
             user = path.split("/")[2]
-            return self.realm_composite.setdefault(user, [])
+            return self.realm_mappings.get(user, []) + self.realm_composite.get(user, [])
         if path.endswith("/composite"):
             parts = path.split("/")
             user = parts[2]
@@ -503,3 +503,18 @@ def test_apply_strips_default_master_realm_role_from_service_account():
 def test_provision_disabled_without_flag():
     assert not R["provision_enabled"]({})
     assert R["provision_enabled"]({"SPANOPTICON_RECONCILER_ADMIN_PROVISION": "true"})
+
+
+def test_fresh_reconciler_still_rejects_inherited_roles_after_default_removal():
+    admin = FakeMasterAdmin()
+    subject = "svc-spanopticon-reconciler"
+    admin.realm_mappings[subject] = [{"id": "default-master", "name": "default-roles-master"}]
+    admin.realm_composite[subject] = [{"id": "other", "name": "other"}]
+    try:
+        R["apply"](admin, [_jwk("only")])
+        raise AssertionError("expected failure")
+    except RuntimeError as err:
+        assert "unexpected effective realm roles" in str(err)
+    assert admin.realm_mappings[subject] == []
+    assert not admin.mappings.get(subject)
+    assert R["CLIENT_ID"] not in admin.clients
