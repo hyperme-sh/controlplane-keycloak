@@ -468,6 +468,9 @@ def assert_reconciler_grants_adoptable(
 
 def ensure_service_account_roles(admin: MasterAdmin, client_uuid: str, realm_client_id: str) -> None:
     subject = _service_account_subject(admin, client_uuid)
+    # Newly created service accounts inherit default-roles-master. Keycloak
+    # includes direct assignments in the effective role inventory.
+    _preflight_service_account_realm_roles(admin, subject)
     realm_client = _client(admin, realm_client_id)
     assert realm_client and realm_client.get("id")
     role = _manage_clients_role(admin, realm_client_id)
