@@ -288,6 +288,7 @@ def prepare_site_brokers(admin: AdminClient) -> None:
     pairs = [(provider, site) for provider in ("microsoft", "github", "google")
              for site in sites]
     pairs.append(("microsoft", "hyperme"))
+    pairs = list(dict.fromkeys(pairs))
     pending = []
     for provider, site in pairs:
         prefix = f"KC_IDP_{provider.upper()}_{site.upper()}"

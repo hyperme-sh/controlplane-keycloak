@@ -292,3 +292,25 @@ def test_production_site_extensions_supports_multiple_packs_and_names_env(monkey
     monkeypatch.setenv("CONTROLPLANE_KEYCLOAK_PRODUCTION_SITE_CLIENTS_PATH", str(tmp_path / "missing.json"))
     with pytest.raises(FileNotFoundError, match="CONTROLPLANE_KEYCLOAK_PRODUCTION_SITE_CLIENTS_PATH"):
         ext.extra_production_sites()
+
+
+@pytest.mark.parametrize("extra", ['["hyperme"]', '["hyperme", "s3rch", "hyperme"]'])
+def test_extra_site_brokers_deduplicate_builtin_aliases(broker, monkeypatch, extra):
+    values = {
+        "CONTROLPLANE_KEYCLOAK_EXTRA_SITE_BROKERS": extra,
+        "KC_IDP_MICROSOFT_HYPERME_CLIENT_ID": "portal-client",
+        "KC_IDP_MICROSOFT_HYPERME_CLIENT_SECRET": "portal-secret",
+        "KC_IDP_GITHUB_HYPERME_CLIENT_ID": "github-client",
+        "KC_IDP_GITHUB_HYPERME_CLIENT_SECRET": "github-secret",
+        "KC_IDP_GOOGLE_S3RCH_CLIENT_ID": "other-client",
+        "KC_IDP_GOOGLE_S3RCH_CLIENT_SECRET": "other-secret",
+    }
+    monkeypatch.setattr(broker, "_env", values.get)
+    template = {"firstBrokerLoginFlowAlias": "approved-flow", "config": {}}
+    monkeypatch.setattr(broker, "_provider", lambda admin, alias: {
+        **template, "providerId": "oidc" if alias == "microsoft" else alias,
+    } if alias in ("microsoft", "github", "google") else None)
+    admin = Mock()
+    broker.prepare_site_brokers(admin)
+    aliases = [call.args[1]["alias"] for call in admin.post.call_args_list]
+    assert sorted(aliases) == ["github-hyperme", "google-s3rch", "microsoft-hyperme"]
