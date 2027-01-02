@@ -51,3 +51,17 @@ fields and merge key-related updates without touching unrelated client settings.
 Keycloak 26.8.4 (pinned in this repository) reads inline JWKS only when
 `use.jwks.string` is `"true"`. No custom SPI is required. `/admin` stays blocked on
 the public production issuer; only the private reconciler uses this credential.
+## TEST review clients (HM-044)
+
+For [Infra #5697](https://github.com/FyberLabs/infra/issues/5697), pass one
+rendered review service row and its registered public keys to
+`service_client_jwt.review_registration`. The reconciler must create or
+update the returned client scope before the client, reconcile scope links
+by ID and verify the resulting assignments. Keep the scope off realm defaults.
+The helper returns representations only and makes no Admin API requests.
+
+The basic scope provides the subject. Each client gets one optional scope
+with a single access token audience. The service account classification
+belongs on the client. Only `svc-ai-service` requests `plane.ai` for Plane.
+Only `svc-aiuditor` requests `verification.status` for Verification.
+Neither client administers grants, issues tasks or makes purchases.

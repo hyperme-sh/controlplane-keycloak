@@ -85,3 +85,43 @@ def key_related_patch(observed: dict[str, Any], public_keys: list[dict[str, Any]
     if attr_patch:
         patch["attributes"] = {**current_attrs, **attr_patch}
     return patch
+
+def review_registration(service: dict[str, str], public_keys: list[dict[str, Any]]) -> dict[str, Any]:
+    """Translate one TEST review declaration to client and optional scope representations."""
+    assignments = (
+        ("ai-service", "AI_SERVICE_PRIVATE_KEY", "plane", "plane.ai"),
+        ("aiuditor", "AIUDITOR_PRIVATE_KEY", "verification", "verification.status"),
+    )
+    if not any(service == dict(name=name, clientId=f"svc-{name}", keySetting=setting,
+                               audience=audience, scope=scope)
+               for name, setting, audience, scope in assignments):
+        raise ServiceClientJwtError("Unexpected TEST review assignment")
+
+    protocol = "openid-connect"
+    client = merge_client_auth({
+        "clientId": service["clientId"], "protocol": protocol,
+        "serviceAccountsEnabled": True, "fullScopeAllowed": False,
+        "standardFlowEnabled": False, "implicitFlowEnabled": False,
+        "directAccessGrantsEnabled": False, "bearerOnly": False,
+        "defaultClientScopes": ["basic"], "optionalClientScopes": [service["scope"]],
+        "attributes": {"oauth2.device.authorization.grant.enabled": "false",
+                       "standard.token.exchange.enabled": "false"},
+        "protocolMappers": [{
+            "name": "account_type", "protocol": protocol,
+            "protocolMapper": "oidc-hardcoded-claim-mapper",
+            "config": {"claim.name": "account_type", "claim.value": "service",
+                       "jsonType.label": "String", "access.token.claim": "true",
+                       "id.token.claim": "false", "userinfo.token.claim": "false"},
+        }],
+    }, public_keys)
+    scope = {
+        "name": service["scope"], "protocol": protocol,
+        "attributes": {"include.in.token.scope": "true"},
+        "protocolMappers": [{
+            "name": service["audience"], "protocol": protocol,
+            "protocolMapper": "oidc-audience-mapper",
+            "config": {"included.custom.audience": service["audience"],
+                       "access.token.claim": "true", "id.token.claim": "false"},
+        }],
+    }
+    return {"clientScope": scope, "client": client}

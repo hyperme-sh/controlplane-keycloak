@@ -48,3 +48,31 @@ def test_key_related_patch_sets_confidential_client():
     observed = {"clientId": "svc-demo", "publicClient": True, "clientAuthenticatorType": "client-secret"}
     patch = S["key_related_patch"](observed, [_jwk("kid")])
     assert patch["publicClient"] is False
+
+@pytest.mark.parametrize("name,setting,audience,scope", [
+    ("ai-service", "AI_SERVICE_PRIVATE_KEY", "plane", "plane.ai"),
+    ("aiuditor", "AIUDITOR_PRIVATE_KEY", "verification", "verification.status"),
+])
+def test_review_registration(name, setting, audience, scope):
+    service = dict(name=name, clientId=f"svc-{name}", keySetting=setting, audience=audience, scope=scope)
+    result = S["review_registration"](service, [_jwk("current"), _jwk("next")])
+    client = result["client"]
+    assert client["clientId"] == service["clientId"]
+    assert client["clientAuthenticatorType"] == "client-jwt"
+    assert client["serviceAccountsEnabled"] and not client["publicClient"]
+    assert not any(client[field] for field in (
+        "standardFlowEnabled", "implicitFlowEnabled", "directAccessGrantsEnabled", "fullScopeAllowed"))
+    assert client["defaultClientScopes"] == ["basic"]
+    assert client["optionalClientScopes"] == [scope]
+    assert client["protocolMappers"][0]["config"]["claim.value"] == "service"
+    optional = result["clientScope"]
+    assert optional["name"] == scope
+    assert optional["attributes"]["include.in.token.scope"] == "true"
+    mapper, = optional["protocolMappers"]
+    assert mapper["config"] == {"included.custom.audience": audience, "access.token.claim": "true",
+                                "id.token.claim": "false"}
+    for change in ({"audience": "verification" if audience == "plane" else "plane"},
+                   {"scope": "verification.grants"}, {"scope": "plane.tasks"},
+                   {"clientId": "controlplane-m2m"}, {"keySetting": "OTHER_KEY"}):
+        with pytest.raises(S["ServiceClientJwtError"]):
+            S["review_registration"](service | change, [_jwk("current")])
