@@ -58,7 +58,7 @@ PostgreSQL schema changes require separate measured qualification.
 The existing `keycloak-native` Infra nightly registration runs
 `scripts/check-native.sh`, which discovers these cases in source and extracted
 archives. PR CI runs the same scoped disposable broker check automatically.
-Agents must not run or dispatch it by hand. Only unit/contract tests run locally.
+This check is not run or dispatched manually. Only unit/contract tests run locally.
 
 Remaining Infra #1967 bindings: authenticated candidate/baseline attribution,
 declared synthetic identity and credential custody, production PostgreSQL schema
